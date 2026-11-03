@@ -90,6 +90,7 @@ class Overlay:
         self._hide_seq = 0
         self._jobs: list[str] = []
         self._mode = "hidden"
+        self._target = ""
         self._glass_cls = glass_cls
 
     # ── position persistence ────────────────────────────────────────────
@@ -122,6 +123,17 @@ class Overlay:
         """Morph to the transcribing wave."""
         self._to_mode("busy")
 
+    def set_target(self, name: str | None) -> None:
+        """Name shown above the pill while recording ("→ meum-05"); None or
+        empty for no caption. Set it before show_recording()."""
+        name = name or ""
+        if name == self._target:
+            return
+        self._target = name
+        self._resize(grow_only=True)
+        self._model.setTarget_(name)
+        self._after(_HIDE_DELAY_SEC, self._resize)  # shrink once it has faded
+
     def _to_mode(self, mode: str) -> None:
         """Idempotent: the app re-syncs the whole overlay on every change, so
         re-asserting the current mode must not restart its animation."""
@@ -131,9 +143,10 @@ class Overlay:
         if mode == "record":
             self._peak = 0.04
         self._mode = mode
-        self._resize()  # make room before the pill materializes into it
+        self._resize(grow_only=True)  # make room before the pill materializes into it
         self._panel.orderFront_(None)
         self._model.setMode_(mode)
+        self._after(_HIDE_DELAY_SEC, self._resize)  # drop the caption's room after it fades
 
     def set_jobs(self, ids: list[str]) -> None:
         """Show one glass blob per in-flight transcription, oldest first.
@@ -153,28 +166,34 @@ class Overlay:
         # Grow the panel before the blob animates in (or it would be clipped),
         # but shrink only after the outgoing blob has finished dissolving.
         if growing:
-            self._resize(len(ids))
+            self._resize(len(ids), grow_only=True)
             self._model.setJobs_(ids)
         else:
             self._model.setJobs_(ids)
             self._after(_HIDE_DELAY_SEC, lambda: self._resize(len(self._jobs)))
             self._maybe_order_out()
 
-    def _resize(self, *_ignored) -> None:
+    def _resize(self, *_ignored, grow_only: bool = False) -> None:
         """Size the panel to whatever is currently on it, pinning the right
-        edge so the pill never drifts across the screen."""
+        and bottom edges so the pill never drifts across the screen: blobs
+        grow it to the left, the target caption grows it upwards."""
         width = float(
             self._glass_cls.viewWidthForJobCount_pillVisible_(
                 len(self._jobs), self._mode != "hidden"
             )
         )
+        caption = bool(self._target) and self._mode == "record"
+        height = float(self._glass_cls.viewHeightWithCaption_(caption))
         frame = self._panel.frame()
+        if grow_only:  # a fading caption keeps its room until the delayed call
+            height = max(height, float(frame.size.height))
         # Pin the right edge: x moves left by exactly the width we gained.
+        # AppKit's origin is bottom-left, so keeping y keeps the bottom edge.
         x = frame.origin.x + frame.size.width - width
         self._panel.setFrame_display_animate_(
-            NSMakeRect(x, frame.origin.y, width, frame.size.height), True, False
+            NSMakeRect(x, frame.origin.y, width, height), True, False
         )
-        self._view.setFrame_(NSMakeRect(0, 0, width, frame.size.height))
+        self._view.setFrame_(NSMakeRect(0, 0, width, height))
 
     @staticmethod
     def _after(delay: float, fn) -> None:

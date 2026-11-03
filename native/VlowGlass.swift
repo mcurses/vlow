@@ -23,6 +23,9 @@ private let blobMergeSpacing = 34.0
 private let blobBars = 5
 // Slack around the pill for the materialize wobble.
 private let pillMargin = CGSize(width: 32, height: 16)
+// The target caption above the pill ("→ meum-05") and its distance to it.
+private let captionHeight = 22.0
+private let captionGap = 6.0
 // Rate at which Python pushes mic levels (one bar shift each); mirrors
 // LEVEL_PUSH_INTERVAL_SEC in vlow/app.py so the outgoing snapshot keeps
 // scrolling at the same speed as the live bars.
@@ -39,6 +42,18 @@ public final class VlowGlassModel: NSObject, ObservableObject {
     /// the right of them, so a new job buds off the pill and pushes the
     /// older ones further left.
     @Published var jobs: [String] = []
+    /// Who the recording is for (a session name), shown above the pill while
+    /// recording. Empty: no caption.
+    @Published var target: String = ""
+
+    var showsCaption: Bool { mode == "record" && !target.isEmpty }
+
+    @objc public func setTarget(_ name: String) {
+        guard name != target else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            self.target = name
+        }
+    }
 
     @objc public func setJobs(_ ids: [String]) {
         guard ids != jobs else { return }
@@ -182,6 +197,22 @@ private struct PillView: View {
     @Namespace private var glassNS
 
     var body: some View {
+        VStack(alignment: .trailing, spacing: captionGap) {
+            if model.showsCaption {
+                CaptionView(text: "→ " + model.target)
+                    .frame(width: pillSize.width)  // centred over the pill
+                    .transition(.opacity.combined(with: .offset(y: 6)))
+            }
+            glass
+        }
+        .frame(
+            width: PillView.width(jobCount: model.jobs.count, pillVisible: model.mode != "hidden"),
+            height: PillView.height(caption: model.showsCaption),
+            alignment: .bottomTrailing
+        )
+    }
+
+    private var glass: some View {
         GlassEffectContainer(spacing: blobMergeSpacing) {
             HStack(spacing: blobGap) {
                 ForEach(model.jobs, id: \.self) { id in
@@ -208,11 +239,34 @@ private struct PillView: View {
         )
     }
 
+    static func height(caption: Bool) -> Double {
+        pillSize.height + pillMargin.height + (caption ? captionHeight + captionGap : 0)
+    }
+
     /// The pill only claims width while it is on screen, so a panel holding
     /// nothing but blobs has no dead area hanging off its left.
     static func width(jobCount: Int, pillVisible: Bool) -> Double {
         let pill = pillVisible ? pillSize.width : 0
         return pill + pillMargin.width + Double(jobCount) * (blobSize + blobGap)
+    }
+}
+
+/// One line over the pill naming where the dictation goes. Its own small
+/// glass capsule, outside the pill's container so it never fuses with it.
+private struct CaptionView: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.7), radius: 3, y: 0.5)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, 10)
+            .frame(height: captionHeight)
+            .glassEffect(.clear, in: .capsule)
+            .frame(maxWidth: pillSize.width)
     }
 }
 
@@ -252,5 +306,11 @@ public final class VlowGlass: NSObject {
     @objc(viewWidthForJobCount:pillVisible:)
     public static func viewWidth(forJobCount n: Int, pillVisible: Bool) -> Double {
         PillView.width(jobCount: n, pillVisible: pillVisible)
+    }
+
+    /// Panel height with or without the target caption.
+    @objc(viewHeightWithCaption:)
+    public static func viewHeight(withCaption caption: Bool) -> Double {
+        PillView.height(caption: caption)
     }
 }

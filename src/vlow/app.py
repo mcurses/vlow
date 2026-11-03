@@ -870,9 +870,14 @@ class VlowApp(rumps.App):
         _log(f"target app: {app_label(self._target_app)}{note}")
         # In meum the app alone is too coarse: remember the tab, so the text
         # lands there even if the user switches workspaces meanwhile.
-        self._target_meum_tab = meum.focused_tab() if meum.is_meum(self._target_app) else None
-        if self._target_meum_tab:
-            _log(f"target meum tab: {self._target_meum_tab}")
+        focused = meum.focused() if meum.is_meum(self._target_app) else None
+        self._target_meum_tab = focused.tab if focused else None
+        if focused:
+            _log(f"target meum tab: {focused.tab}" + (f" ({focused.name})" if focused.name else ""))
+        # Show who the text is for, so a recording started in the wrong tab
+        # is caught before it is spoken, not after it lands.
+        if self._overlay is not None:
+            self._overlay.set_target(focused.name if focused else None)
         self._set_status_icon("recording")
         # Pending transcriptions move out into blobs: the pill is the mic now.
         self._sync_overlay()

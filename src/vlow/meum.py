@@ -18,6 +18,7 @@ import json
 import os
 import socket
 from pathlib import Path
+from typing import NamedTuple
 
 BUNDLE_ID = "io.github.mcurses.meum"
 
@@ -72,22 +73,36 @@ def is_meum(app) -> bool:
         return False
 
 
-def focused_tab() -> str | None:
-    """Id of the terminal tab that has focus in meum, or None if meum can't
-    say or the focused tab is a widget (a browser, say), which takes no
-    paste; then the ordinary app paste applies."""
+class Focused(NamedTuple):
+    tab: str
+    # The Claude session running in the tab, as meum reports it. Display
+    # only: any local process can name itself anything, so delivery always
+    # goes by tab id.
+    name: str | None = None
+
+
+def focused() -> Focused | None:
+    """The terminal tab that has focus in meum, or None if meum can't say or
+    the focused tab is a widget (a browser, say), which takes no paste; then
+    the ordinary app paste applies."""
     try:
         result = _call("tab.focused", {}, FOCUS_TIMEOUT_SEC) or {}
         tab = result.get("tab")
-        return str(tab) if tab and not result.get("widget") else None
+        if not tab or result.get("widget"):
+            return None
+        name = result.get("name")
+        name = " ".join(name.split()) if isinstance(name, str) else ""
+        return Focused(str(tab), name or None)
     except MeumError as e:
         if e.code != "method_not_found":
             return None
+    except AttributeError:  # a result that isn't an object
+        return None
     # Older meum: the selected workspace's focused tab says the same thing.
     try:
         for ws in _call("workspace.list", {}, FOCUS_TIMEOUT_SEC) or []:
             if ws.get("selected") and ws.get("focusedTabID"):
-                return str(ws["focusedTabID"])
+                return Focused(str(ws["focusedTabID"]))
     except (MeumError, AttributeError, TypeError):
         pass
     return None
