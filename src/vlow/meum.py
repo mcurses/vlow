@@ -95,7 +95,8 @@ def focused() -> Focused | None:
         tab = result.get("tab")
         if not tab or result.get("widget"):
             return None
-        labels = result.get("labels")
+        # "labels" (a list) or "label" (one string): the shape isn't settled.
+        labels = result.get("labels", result.get("label"))
         if isinstance(labels, str):
             labels = [labels]
         labels = tuple(x for x in map(_clean, labels if isinstance(labels, list) else []) if x)
