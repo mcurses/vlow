@@ -879,7 +879,7 @@ class VlowApp(rumps.App):
         # tab is caught before it is spoken. The session name alone tells the
         # user nothing, so without a role there is no caption.
         if self._overlay is not None:
-            self._overlay.set_target(", ".join(focused.labels) if focused else None)
+            self._overlay.set_target(" ".join(focused.labels) if focused else None)
         self._set_status_icon("recording")
         # Pending transcriptions move out into blobs: the pill is the mic now.
         self._sync_overlay()
