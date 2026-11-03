@@ -15,10 +15,23 @@ default; Right Option, Left Option and Right Command are the alternatives.
 |---|---|
 | Hotkey × 2 (within 350 ms) | Start recording. Double-tap again to stop; the recording is queued, transcribed and pasted once. |
 | Hold the hotkey | Live streaming. Text pastes into the focused app as you speak. Release to stop. |
+| Option + Return × 2, while recording | Stop, and press Return once the text is pasted: the message is sent. |
 | Re-paste shortcut | Paste the last transcript again. Off until you set one in Settings. |
 
+**Start and stop with** (Settings) switches the double-tap to a single tap.
+A tap only counts on its own: the hotkey held together with another key
+(Option+e, Fn+←) is typing, not a tap, so a single-tap Option key doesn't
+start recordings while you write. With Fn as the hotkey, set *System
+Settings → Keyboard → Press 🌐 key to* **Do Nothing**, or macOS reacts to
+the same taps.
+
 If you never want the hold gesture, turn off **Hold to stream live** — the
-hotkey then only reacts to double-taps.
+hotkey then only reacts to taps.
+
+The two Returns of the send gesture never reach the app you dictate into;
+vlow catches them, but only while a recording runs. If the text can't go
+where it belongs (the app wouldn't come forward, the meum tab is closed),
+it is pasted or left on the clipboard as usual, without the Return.
 
 #### Where streaming runs
 

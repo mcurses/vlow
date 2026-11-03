@@ -23,7 +23,7 @@ from . import cli_link, local_models, login_item, updater
 from .jobs import TranscriptionQueue
 from .config import load as load_config
 from .diag import Watchdog, install_termination_hook
-from .hotkey import EVENT_STATS, DoubleTapDetector, HoldDetector, TapHoldDetector
+from .hotkey import EVENT_STATS, HoldDetector, SubmitTap, TapHoldDetector
 from .overlay import Overlay
 from .resources import menubar_icon_dir
 from .paste import (
@@ -168,6 +168,7 @@ class VlowApp(rumps.App):
         if n:
             _log(f"dropped {n} stale queued recording(s) from a previous run")
 
+        self._submit_tap: SubmitTap | None = None  # started in _deferred_setup
         self._hotkey = self._make_detector(self._mode, self._config["hotkey"])
 
         # Menubar fallbacks — reliable escape hatches if the hotkey misfires.
@@ -206,15 +207,14 @@ class VlowApp(rumps.App):
     def _make_detector(self, mode: str, hotkey: str):
         if mode == "ptt":
             return HoldDetector(self._start_stream, self._stop_stream, hotkey=hotkey)
-        if not self._config.get("hold_to_stream", True):
-            # toggle without the hold gesture — double-tap only, holding does nothing
-            return DoubleTapDetector(self._on_double_tap, hotkey=hotkey)
-        # toggle — double-tap = batch, hold = streaming
+        # toggle — tap(s) = batch, hold = streaming (unless holding is off)
+        hold = bool(self._config.get("hold_to_stream", True))
         return TapHoldDetector(
-            on_double_tap=self._on_double_tap,
-            on_hold_start=self._start_stream,
-            on_hold_end=self._stop_stream,
+            on_tap=self._on_double_tap,
+            on_hold_start=self._start_stream if hold else None,
+            on_hold_end=self._stop_stream if hold else None,
             hotkey=hotkey,
+            taps=1 if self._config.get("tap_to_record") == "single" else 2,
         )
 
     def _menu_settings(self, _) -> None:
@@ -456,7 +456,7 @@ class VlowApp(rumps.App):
         changed = {k for k in new if new[k] != before.get(k)}
         _log(f"settings saved ({', '.join(sorted(changed)) or 'no change'})")
 
-        if changed & {"hotkey", "mode", "hold_to_stream"}:
+        if changed & {"hotkey", "mode", "hold_to_stream", "tap_to_record"}:
             try:
                 self._hotkey.stop()
             except Exception as e:
@@ -585,6 +585,13 @@ class VlowApp(rumps.App):
         except Exception as e:
             _log(f"hotkey start failed: {e}")
         try:
+            self._submit_tap = SubmitTap(self._on_submit, on_key=self._submit_key_seen)
+            self._submit_tap.start()
+            _log("submit gesture ready (Option+Return twice while recording)")
+        except Exception as e:
+            self._submit_tap = None
+            _log(f"submit gesture unavailable: {e}")
+        try:
             self._replay.start()
             _log(f"replay hotkey started ({self._replay.hotkey or 'none'})")
         except Exception as e:
@@ -644,6 +651,24 @@ class VlowApp(rumps.App):
     def _to_state(self, new: "State", why: str) -> None:
         _log(f"state: {self._state.value} → {new.value} ({why})")
         self._state = new
+        # Option+Return+Return only means "send" while a recording runs; the
+        # tap that swallows those keys is off the rest of the time.
+        if self._submit_tap is not None:
+            self._submit_tap.enable(new is State.RECORDING)
+
+    def _submit_key_seen(self) -> None:
+        """An Option+Return was swallowed. With Option as the hotkey, that
+        Option press is a chord now, not a tap (the Return never reaches the
+        hotkey's own monitors)."""
+        cancel = getattr(self._hotkey, "cancel_press", None)
+        if cancel is not None:
+            cancel()
+
+    def _on_submit(self) -> None:
+        """Option + Return twice while recording: stop, and press Return
+        once the text is pasted."""
+        if self._state == State.RECORDING:
+            self._stop_and_transcribe(press_return=True)
 
     def _warmup(self) -> None:
         import os as _os
@@ -682,6 +707,7 @@ class VlowApp(rumps.App):
             self._ready = True
             on_main_thread(self._refresh_status_icon)
             hotkey_label = self._config["hotkey"].replace("_", " ").title()
+            tap = "Tap" if self._config.get("tap_to_record") == "single" else "Double-tap"
             if self._mode == "ptt":
                 rumps.notification(
                     "vlow ready",
@@ -692,7 +718,7 @@ class VlowApp(rumps.App):
                 rumps.notification(
                     "vlow ready",
                     f"backend: {backend_name()} · hold gesture off",
-                    f"Double-tap {hotkey_label} to record.",
+                    f"{tap} {hotkey_label} to record.",
                 )
             else:
                 aai_ok = bool(_os.environ.get("ASSEMBLYAI_API_KEY"))
@@ -704,7 +730,7 @@ class VlowApp(rumps.App):
                 rumps.notification(
                     "vlow ready",
                     f"backend: {backend_name()} · {hold_hint}",
-                    f"Double-tap {hotkey_label} to record, hold to stream.",
+                    f"{tap} {hotkey_label} to record, hold to stream.",
                 )
         except Exception as e:
             print(f"warmup failed: {e}", flush=True)
@@ -893,12 +919,14 @@ class VlowApp(rumps.App):
             rumps.notification("vlow audio error", "", str(e))
             self._reset()
 
-    def _stop_and_transcribe(self) -> None:
+    def _stop_and_transcribe(self, press_return: bool = False) -> None:
         """Hand the recording to the queue and go straight back to idle, so
-        the next double-tap can start recording immediately."""
+        the next double-tap can start recording immediately. `press_return`
+        sends the text off with Return once it is pasted."""
         target, self._target_app = self._target_app, None
         meum_tab, self._target_meum_tab = self._target_meum_tab, None
-        self._to_state(State.IDLE, "double-tap stop → queued")
+        why = "Option+Return stop → queued, then Return" if press_return else "stop → queued"
+        self._to_state(State.IDLE, why)
         if self._overlay is not None:
             # Morph straight to the transcribing wave. The job reaches the
             # queue ~110ms later on the worker thread; going through _sync
@@ -907,11 +935,12 @@ class VlowApp(rumps.App):
         # recorder.stop() blocks ~110ms in PortAudio stream teardown — off
         # the main thread, or the overlay's transition drops frames.
         threading.Thread(
-            target=self._enqueue, args=(self._recorder, target, meum_tab), daemon=True
+            target=self._enqueue, args=(self._recorder, target, meum_tab, press_return),
+            daemon=True
         ).start()
         self._recorder = Recorder()  # the queue owns the old one's buffer now
 
-    def _enqueue(self, recorder, target, meum_tab=None) -> None:
+    def _enqueue(self, recorder, target, meum_tab=None, press_return=False) -> None:
         try:
             audio = recorder.stop()
         except Exception as e:
@@ -925,7 +954,7 @@ class VlowApp(rumps.App):
             return
         if not self._config.get("paste_to_origin_app", True):
             target = meum_tab = None  # paste wherever focus is when the text is ready
-        self._queue.submit(audio, target, meum_tab)
+        self._queue.submit(audio, target, meum_tab, press_return)
 
     def _on_queue_change(self) -> None:
         """Queue depth changed (any thread) — resync the overlay and icon."""
@@ -972,23 +1001,23 @@ class VlowApp(rumps.App):
     def _deliver_job(self, job) -> None:
         """Paste one finished job (delivery thread, already in order)."""
         self._last_text = job.text
-        if job.meum_tab and self._deliver_to_meum(job.text, job.meum_tab):
+        if job.meum_tab and self._deliver_to_meum(job.text, job.meum_tab, job.submit):
             return
         if job.target is None:
-            paste(job.text)
+            paste(job.text, job.submit)
             return
         return_focus = bool(self._config.get("return_focus_after_paste", True))
-        self._deliver(job.text, job.target, return_focus)
+        self._deliver(job.text, job.target, return_focus, job.submit)
 
-    def _deliver_to_meum(self, text: str, tab: str) -> bool:
+    def _deliver_to_meum(self, text: str, tab: str, submit: bool = False) -> bool:
         """Paste into the meum tab the recording started in. If meum can't
         (tab closed, meum quit), leave the text on the clipboard and say so,
         rather than pasting it into whatever is in front. Returns False only
         for a meum that has no tab.paste yet: then the ordinary app paste
         applies."""
         try:
-            meum.paste(tab, text)
-            _log(f"pasted into meum tab {tab}")
+            meum.paste(tab, text, submit)
+            _log(f"pasted into meum tab {tab}" + (" with Return" if submit else ""))
             return True
         except meum.MeumError as e:
             code = e.code
@@ -1005,9 +1034,9 @@ class VlowApp(rumps.App):
         ))
         return True
 
-    def _deliver(self, text: str, target, return_focus: bool) -> None:
+    def _deliver(self, text: str, target, return_focus: bool, submit: bool = False) -> None:
         try:
-            how = paste_into(text, target, return_focus=return_focus)
+            how = paste_into(text, target, return_focus=return_focus, submit=submit)
             if how != "direct":
                 _log(f"paste {how}: target {app_label(target)}")
         except Exception as e:

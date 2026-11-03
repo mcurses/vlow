@@ -108,7 +108,8 @@ mode = "toggle"             # toggle (double-tap + hold) or ptt (hold-only)
 repaste_hotkey = ""         # e.g. "<ctrl>+<cmd>+v" (pynput spec); empty = off
 paste_to_origin_app = true  # batch: paste into the app that was in front at start
 return_focus_after_paste = true  # ... then switch back to the app you are in now
-hold_to_stream = true       # toggle mode: hold to stream live; false = double-tap only
+hold_to_stream = true       # toggle mode: hold to stream live; false = taps only
+tap_to_record = "double"    # toggle mode: double | single — the tap that starts and stops
 backend = "auto"            # mlx | assemblyai | auto  (ignored when mode = "ptt")
 local_model = "whisper-large-v3"   # or parakeet-tdt-0.6b-v3 — the model behind "mlx"
 auto_threshold_sec = 60     # used when backend = "auto"

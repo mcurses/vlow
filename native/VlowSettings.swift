@@ -25,6 +25,7 @@ struct SettingsData: Codable, Equatable {
     var paste_to_origin_app = true
     var return_focus_after_paste = true
     var hold_to_stream = true
+    var tap_to_record = "double"  // double | single
     var backend = "mlx"
     var local_model = "whisper-large-v3"
     var auto_threshold_sec: Double = 60
@@ -237,6 +238,10 @@ private struct SettingsView: View {
         }
     }
 
+    private var tapWord: String {
+        model.data.tap_to_record == "single" ? "Tap" : "Double-tap"
+    }
+
     /// Deleting gigabytes deserves a question first; the actual removal
     /// happens in Python ("removeModel:<key>").
     private func confirmRemove(_ m: LocalModelInfo, detail: String) {
@@ -285,11 +290,20 @@ private struct SettingsView: View {
                     Text("Push to talk").tag("ptt")
                 }
                 if model.data.mode == "toggle" {
+                    Picker(selection: $model.data.tap_to_record) {
+                        Text("Double-tap").tag("double")
+                        Text("Single tap").tag("single")
+                    } label: {
+                        Text("Start and stop with")
+                        Text("A tap only counts on its own: \(hotkeyName) held with another key does nothing")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Toggle(isOn: $model.data.hold_to_stream) {
                         Text("Hold to stream live")
                         Text(streamTarget == "unavailable"
                              ? "Whisper can't stream — switch the on-device model to Parakeet, or the backend to auto or AssemblyAI"
-                             : "Holding \(hotkeyName) streams \(streamTarget == "on-device" ? "on-device via Parakeet" : "via AssemblyAI"); off means only the double-tap does anything")
+                             : "Holding \(hotkeyName) streams \(streamTarget == "on-device" ? "on-device via Parakeet" : "via AssemblyAI"); off means only the \(tapWord.lowercased()) does anything")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -304,7 +318,7 @@ private struct SettingsView: View {
                 }
                 Toggle(isOn: $model.data.paste_to_origin_app) {
                     Text("Paste into the app I started in")
-                    Text("Double-tap recordings go back to the app that was in front when you started")
+                    Text("Recordings go back to the app that was in front when you started")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -321,9 +335,9 @@ private struct SettingsView: View {
                 if model.data.mode == "ptt" {
                     Text("Hold \(hotkeyName) to stream live \(streamTarget == "on-device" ? "on-device" : "via AssemblyAI"); release to stop.")
                 } else if model.data.hold_to_stream {
-                    Text("Double-tap \(hotkeyName) to start recording and again to stop and paste. Hold it to stream live \(streamTarget == "on-device" ? "on-device" : "via AssemblyAI").")
+                    Text("\(tapWord) \(hotkeyName) to start recording and again to stop and paste. Hold it to stream live \(streamTarget == "on-device" ? "on-device" : "via AssemblyAI"). While recording, Option and Return twice stops, pastes and presses Return.")
                 } else {
-                    Text("Double-tap \(hotkeyName) to start recording and again to stop and paste.")
+                    Text("\(tapWord) \(hotkeyName) to start recording and again to stop and paste. While recording, Option and Return twice stops, pastes and presses Return.")
                 }
             }
 

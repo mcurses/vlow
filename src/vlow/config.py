@@ -16,6 +16,7 @@ _DEFAULTS = {
     "paste_to_origin_app": True,  # batch: deliver text to the app that was frontmost at start
     "return_focus_after_paste": True,  # then return to the app the user is in now
     "hold_to_stream": True,  # toggle mode: hold the hotkey to stream live (AssemblyAI)
+    "tap_to_record": "double",  # toggle mode: "double" or "single" tap starts and stops
     "known_words": [],  # bias all backends toward these names/terms
 }
 

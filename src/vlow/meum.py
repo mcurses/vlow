@@ -127,8 +127,13 @@ def focused() -> Focused | None:
     return None
 
 
-def paste(tab: str, text: str) -> None:
+def paste(tab: str, text: str, submit: bool = False) -> None:
     """Paste `text` into `tab`. Raises MeumError if meum can't (tab closed:
     "not_found"; no terminal for it: "unavailable"; meum not running:
     "offline"; a meum without this method: "method_not_found")."""
-    _call("tab.paste", {"tab": tab, "text": text}, PASTE_TIMEOUT_SEC)
+    params = {"tab": tab, "text": text}
+    if submit:
+        # meum presses Return after the pasted text, on the same path, so the
+        # Return can't overtake a long paste.
+        params["submit"] = True
+    _call("tab.paste", params, PASTE_TIMEOUT_SEC)

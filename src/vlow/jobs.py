@@ -45,6 +45,7 @@ class Job:
     audio: np.ndarray = field(repr=False)
     audio_path: Path | None = None  # pending/ copy, deleted once delivered
     recording_path: Path | None = None  # rolling copy; gets the transcript
+    submit: bool = False  # press Return after pasting (the Option+Return stop)
     text: str = ""
     error: str = ""
     done: bool = False  # transcription finished (successfully or not)
@@ -85,7 +86,8 @@ class TranscriptionQueue:
 
     # ── public API ──────────────────────────────────────────────────────
 
-    def submit(self, audio: np.ndarray, target, meum_tab: str | None = None) -> Job:
+    def submit(self, audio: np.ndarray, target, meum_tab: str | None = None,
+               press_return: bool = False) -> Job:
         """Enqueue a finished recording. Returns immediately."""
         with self._lock:
             self._seq += 1
@@ -94,6 +96,7 @@ class TranscriptionQueue:
                 target=target,
                 target_key=_app_key(target),
                 meum_tab=meum_tab,
+                submit=press_return,
                 audio=audio,
             )
             self._jobs.append(job)

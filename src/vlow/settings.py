@@ -17,6 +17,7 @@ from .replay import validate_hotkey
 from .transcribe import DEFAULT_AUTO_THRESHOLD_SEC, VALID_BACKENDS
 
 VALID_MODES = ("toggle", "ptt")
+VALID_TAPS = ("double", "single")
 
 # Everything the Settings window shows, with the value a fresh install gets.
 DEFAULTS: dict = {
@@ -26,6 +27,7 @@ DEFAULTS: dict = {
     "paste_to_origin_app": True,  # batch mode: paste into the app that was frontmost at start
     "return_focus_after_paste": True,  # ... and then go back to where the user is now
     "hold_to_stream": True,  # toggle mode: holding the hotkey streams live via AssemblyAI
+    "tap_to_record": "double",  # toggle mode: "double" or "single" tap starts and stops
     "backend": "mlx",
     "local_model": DEFAULT_MODEL,
     "auto_threshold_sec": DEFAULT_AUTO_THRESHOLD_SEC,
@@ -98,6 +100,11 @@ def normalize(data: dict) -> dict:
     if mode not in VALID_MODES:
         raise ValueError(f"mode must be one of {VALID_MODES}, got {mode!r}")
     out["mode"] = mode
+
+    taps = str(data.get("tap_to_record") or DEFAULTS["tap_to_record"]).lower()
+    if taps not in VALID_TAPS:
+        raise ValueError(f"tap_to_record must be one of {VALID_TAPS}, got {taps!r}")
+    out["tap_to_record"] = taps
 
     out["repaste_hotkey"] = validate_hotkey(str(data.get("repaste_hotkey") or ""))
 
