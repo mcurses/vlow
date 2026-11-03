@@ -127,13 +127,17 @@ def focused() -> Focused | None:
     return None
 
 
-def paste(tab: str, text: str, submit: bool = False) -> None:
+def paste(tab: str, text: str, submit: bool = False) -> bool:
     """Paste `text` into `tab`. Raises MeumError if meum can't (tab closed:
     "not_found"; no terminal for it: "unavailable"; meum not running:
-    "offline"; a meum without this method: "method_not_found")."""
+    "offline"; a meum without this method: "method_not_found").
+    Returns whether meum pressed Return: a meum older than the submit flag
+    ignores it and answers without "submitted", and then the text simply
+    stays unsent (no separate Return: it could overtake the paste)."""
     params = {"tab": tab, "text": text}
     if submit:
         # meum presses Return after the pasted text, on the same path, so the
         # Return can't overtake a long paste.
         params["submit"] = True
-    _call("tab.paste", params, PASTE_TIMEOUT_SEC)
+    result = _call("tab.paste", params, PASTE_TIMEOUT_SEC)
+    return isinstance(result, dict) and result.get("submitted") is True

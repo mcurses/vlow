@@ -1016,8 +1016,11 @@ class VlowApp(rumps.App):
         for a meum that has no tab.paste yet: then the ordinary app paste
         applies."""
         try:
-            meum.paste(tab, text, submit)
-            _log(f"pasted into meum tab {tab}" + (" with Return" if submit else ""))
+            submitted = meum.paste(tab, text, submit)
+            note = ""
+            if submit:
+                note = " with Return" if submitted else " (meum too old to press Return: not sent)"
+            _log(f"pasted into meum tab {tab}{note}")
             return True
         except meum.MeumError as e:
             code = e.code
