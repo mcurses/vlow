@@ -124,7 +124,7 @@ class Overlay:
         self._to_mode("busy")
 
     def set_target(self, name: str | None) -> None:
-        """Name shown above the pill while recording ("→ maintainer"); None or
+        """Name shown above the pill while recording ("→ Shop · reviewer"); None or
         empty for no caption. Set it before show_recording()."""
         name = name or ""
         if name == self._target:

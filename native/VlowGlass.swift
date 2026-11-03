@@ -23,7 +23,7 @@ private let blobMergeSpacing = 34.0
 private let blobBars = 5
 // Slack around the pill for the materialize wobble.
 private let pillMargin = CGSize(width: 32, height: 16)
-// The target caption above the pill ("→ maintainer") and its distance to it.
+// The target caption above the pill ("→ Shop · reviewer") and its distance to it.
 private let captionHeight = 22.0
 private let captionGap = 6.0
 // Rate at which Python pushes mic levels (one bar shift each); mirrors

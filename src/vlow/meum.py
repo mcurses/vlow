@@ -75,15 +75,30 @@ def is_meum(app) -> bool:
 
 class Focused(NamedTuple):
     tab: str
-    # The session running in the tab and its labels (the roles it holds, put
-    # there by whatever tool knows them), as meum reports them. Display only: any local process can name itself anything, so
-    # delivery always goes by tab id.
+    # The session running in the tab, its labels (the roles it holds, put
+    # there by whatever tool knows them) and the workspace's name, as meum
+    # reports them. Display only: any local process can name itself
+    # anything, so delivery always goes by tab id.
     name: str | None = None
     labels: tuple[str, ...] = ()
+    workspace: str | None = None
+
+    def caption(self) -> str:
+        """What the recording pill shows: "Shop · reviewer", the
+        workspace alone without labels, or "" when meum named neither."""
+        return " · ".join(x for x in (self.workspace, " ".join(self.labels)) if x)
 
 
 def _clean(value) -> str:
     return " ".join(value.split()) if isinstance(value, str) else ""
+
+
+def _workspaces() -> list:
+    try:
+        found = _call("workspace.list", {}, FOCUS_TIMEOUT_SEC)
+    except MeumError:
+        return []
+    return [w for w in found if isinstance(w, dict)] if isinstance(found, list) else []
 
 
 def focused() -> Focused | None:
@@ -97,19 +112,18 @@ def focused() -> Focused | None:
             return None
         labels = result.get("labels")
         labels = tuple(x for x in map(_clean, labels if isinstance(labels, list) else []) if x)
-        return Focused(str(tab), _clean(result.get("name")) or None, labels)
+        ws_id = result.get("workspace")
+        ws_name = next((_clean(w.get("name")) for w in _workspaces() if ws_id and w.get("id") == ws_id), "")
+        return Focused(str(tab), _clean(result.get("name")) or None, labels, ws_name or None)
     except MeumError as e:
         if e.code != "method_not_found":
             return None
     except AttributeError:  # a result that isn't an object
         return None
     # Older meum: the selected workspace's focused tab says the same thing.
-    try:
-        for ws in _call("workspace.list", {}, FOCUS_TIMEOUT_SEC) or []:
-            if ws.get("selected") and ws.get("focusedTabID"):
-                return Focused(str(ws["focusedTabID"]))
-    except (MeumError, AttributeError, TypeError):
-        pass
+    for ws in _workspaces():
+        if ws.get("selected") and ws.get("focusedTabID"):
+            return Focused(str(ws["focusedTabID"]), workspace=_clean(ws.get("name")) or None)
     return None
 
 

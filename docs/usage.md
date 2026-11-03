@@ -84,10 +84,10 @@ closed or meum has quit by then, the text is left on the clipboard and a
 notification says so; vlow does not paste it into some other tab. A meum
 without tab pasting gets the ordinary app paste.
 
-When meum knows the role of the agent session running in that tab, the
-recording pill shows it above itself ("→ maintainer"), so a recording started
-in the wrong tab is caught while you speak. The role is only shown; the text
-always goes to the tab itself.
+The recording pill shows above itself where the text will go: the meum
+workspace and, when the agent session in that tab holds roles, those roles
+("→ Shop · reviewer"). A recording started in the wrong tab is caught
+while you speak. This is only shown; the text always goes to the tab itself.
 
 Streaming always pastes into whatever is focused right now, because the text
 arrives while you are still talking.
