@@ -75,10 +75,15 @@ def is_meum(app) -> bool:
 
 class Focused(NamedTuple):
     tab: str
-    # The Claude session running in the tab, as meum reports it. Display
-    # only: any local process can name itself anything, so delivery always
-    # goes by tab id.
+    # The session running in the tab and its labels (the roles it holds, put
+    # there by whatever tool knows them), as meum reports them. Display only: any local process can name itself anything, so
+    # delivery always goes by tab id.
     name: str | None = None
+    labels: tuple[str, ...] = ()
+
+
+def _clean(value) -> str:
+    return " ".join(value.split()) if isinstance(value, str) else ""
 
 
 def focused() -> Focused | None:
@@ -90,9 +95,11 @@ def focused() -> Focused | None:
         tab = result.get("tab")
         if not tab or result.get("widget"):
             return None
-        name = result.get("name")
-        name = " ".join(name.split()) if isinstance(name, str) else ""
-        return Focused(str(tab), name or None)
+        labels = result.get("labels")
+        if isinstance(labels, str):
+            labels = [labels]
+        labels = tuple(x for x in map(_clean, labels if isinstance(labels, list) else []) if x)
+        return Focused(str(tab), _clean(result.get("name")) or None, labels)
     except MeumError as e:
         if e.code != "method_not_found":
             return None
