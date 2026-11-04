@@ -19,7 +19,7 @@ from Foundation import NSOperationQueue
 
 from .audio import Recorder, default_input_name, list_input_devices, refresh_devices
 from . import settings as settings_mod
-from . import cli_link, local_models, login_item, updater
+from . import cli_link, describe, local_models, login_item, updater
 from .jobs import TranscriptionQueue
 from .config import load as load_config
 from .diag import Watchdog, install_termination_hook
@@ -58,17 +58,7 @@ from .settings_window import (
     update_settings,
 )
 from . import stream_aai, stream_mlx
-from .transcribe import auto_threshold_sec, backend_name, transcribe, warmup
-
-
-def _backend_label() -> str:
-    name = backend_name()
-    local = local_models.selected_key()
-    if name == "auto":
-        return f"Backend: auto ({local}, >{auto_threshold_sec():.0f}s → assemblyai)"
-    if name == "mlx":
-        return f"Backend: {local}"
-    return f"Backend: {name}"
+from .transcribe import backend_name, transcribe, warmup
 
 
 def request_accessibility() -> bool:
@@ -171,10 +161,14 @@ class VlowApp(rumps.App):
         self._submit_tap: SubmitTap | None = None  # started in _deferred_setup
         self._hotkey = self._make_detector(self._mode, self._config["hotkey"])
 
+        # The first lines say how to dictate in this configuration; the
+        # second gesture line is hidden in push-to-talk mode.
+        self._gesture_item = rumps.MenuItem("vlow:gesture")
+        self._gesture_item.set_callback(None)
+        self._submit_item = rumps.MenuItem("vlow:submit")
+        self._submit_item.set_callback(None)
         # Menubar fallbacks — reliable escape hatches if the hotkey misfires.
-        self._mode_item = rumps.MenuItem(f"Mode: {self._mode}")
-        self._mode_item.set_callback(None)
-        self._backend_item = rumps.MenuItem(_backend_label())
+        self._backend_item = rumps.MenuItem(describe.backend_label())
         self._backend_item.set_callback(None)
         self._stop_item = rumps.MenuItem("Stop & Transcribe", callback=self._menu_stop)
         self._discard_item = rumps.MenuItem("Discard Recording", callback=self._menu_discard)
@@ -185,7 +179,9 @@ class VlowApp(rumps.App):
         self._device_menu = rumps.MenuItem("Input Device")
         self._populate_device_menu()
         self.menu = [
-            self._mode_item,
+            self._gesture_item,
+            self._submit_item,
+            None,
             self._backend_item,
             self._device_menu,
             None,
@@ -199,10 +195,21 @@ class VlowApp(rumps.App):
             None,
         ]
 
+        self._refresh_menu_text()
+
         # NSEvent monitor + NSPanel + threads don't actually need NSApp.run()
         # to be active; both rumps.Timer and NSOperationQueue main-queue
         # one-shots were never firing on macOS 26, so run setup inline.
         self._deferred_setup(None)
+
+    def _refresh_menu_text(self) -> None:
+        """Rewrite the menu's description lines from the live settings."""
+        lines = describe.gesture_lines(self._config | {"mode": self._mode})
+        self._gesture_item.title = lines[0]
+        if len(lines) > 1:
+            self._submit_item.title = lines[1]
+        self._submit_item._menuitem.setHidden_(len(lines) < 2)
+        self._backend_item.title = describe.backend_label()
 
     def _make_detector(self, mode: str, hotkey: str):
         if mode == "ptt":
@@ -261,8 +268,9 @@ class VlowApp(rumps.App):
             # They may have just fixed their PATH; do not report a stale answer.
             cli_link.shell_path(refresh=True)
         except Exception as e:
-            _log(f"cli install failed: {e}")
-            on_main_thread(lambda: alert("Command line tool", str(e)))
+            msg = str(e)  # bind now: `e` is gone once the except block ends
+            _log(f"cli install failed: {msg}")
+            on_main_thread(lambda: alert("Command line tool", msg))
             return
         on_main_thread(lambda: update_settings(settings_mod.current()))
 
@@ -462,7 +470,6 @@ class VlowApp(rumps.App):
             except Exception as e:
                 _log(f"hotkey stop failed: {e}")
             self._mode = new["mode"]
-            self._mode_item.title = f"Mode: {self._mode}"
             self._hotkey = self._make_detector(new["mode"], new["hotkey"])
             try:
                 self._hotkey.start()
@@ -475,8 +482,7 @@ class VlowApp(rumps.App):
                 _log(f"replay hotkey now {new['repaste_hotkey'] or 'none'}")
             except Exception as e:
                 _log(f"replay hotkey change failed: {e}")
-        if changed & {"backend", "local_model", "auto_threshold_sec"}:
-            self._backend_item.title = _backend_label()
+        self._refresh_menu_text()
         if changed & {"backend", "local_model", "mode", "assemblyai_api_key"}:
             # A new backend may need its model loaded / key verified.
             self._ready = False
@@ -498,7 +504,7 @@ class VlowApp(rumps.App):
         for d in list_input_devices():
             tag_str = "  (system default)" if d["is_default"] else ""
             item = rumps.MenuItem(
-                f"{d['name']}{tag_str}", callback=self._make_device_selector(d["index"])
+                f"{d['name']}{tag_str}", callback=self._make_device_selector(d["index"], d["name"])
             )
             item.state = 1 if self._input_device == d["index"] else 0
             self._device_menu.add(item)
@@ -507,11 +513,13 @@ class VlowApp(rumps.App):
             rumps.MenuItem("Refresh Devices", callback=self._menu_refresh_devices)
         )
 
-    def _make_device_selector(self, idx: int):
+    def _make_device_selector(self, idx: int, name: str):
         def cb(_sender):
             self._input_device = idx
             self._populate_device_menu()
-            rumps.notification("vlow", "input device", f"Pinned to device #{idx}")
+            rumps.notification(
+                "vlow", "Input device", f"Recording from {name} until you quit vlow."
+            )
         return cb
 
     def _select_default_device(self, _) -> None:
@@ -519,14 +527,14 @@ class VlowApp(rumps.App):
         self._populate_device_menu()
         rumps.notification(
             "vlow",
-            "input device",
-            f"Following system default ({default_input_name()})",
+            "Input device",
+            f"Following the system default ({default_input_name()})",
         )
 
     def _menu_refresh_devices(self, _) -> None:
         refresh_devices()
         self._populate_device_menu()
-        rumps.notification("vlow", "input devices", "Refreshed device list")
+        rumps.notification("vlow", "Input devices", "Device list refreshed")
 
     def _menu_stop(self, _) -> None:
         _log(f"menu: stop & transcribe (state={self._state.value})")
@@ -706,32 +714,9 @@ class VlowApp(rumps.App):
             _log(f"warmup done in {time.time()-t0:.1f}s — hotkey is live")
             self._ready = True
             on_main_thread(self._refresh_status_icon)
-            hotkey_label = self._config["hotkey"].replace("_", " ").title()
-            tap = "Tap" if self._config.get("tap_to_record") == "single" else "Double-tap"
-            if self._mode == "ptt":
-                rumps.notification(
-                    "vlow ready",
-                    "mode: ptt — live streaming",
-                    f"Hold {hotkey_label} to talk.",
-                )
-            elif not self._config.get("hold_to_stream", True):
-                rumps.notification(
-                    "vlow ready",
-                    f"backend: {backend_name()} · hold gesture off",
-                    f"{tap} {hotkey_label} to record.",
-                )
-            else:
-                aai_ok = bool(_os.environ.get("ASSEMBLYAI_API_KEY"))
-                hold_hint = (
-                    "hold for live streaming"
-                    if aai_ok
-                    else "hold disabled — ASSEMBLYAI_API_KEY missing"
-                )
-                rumps.notification(
-                    "vlow ready",
-                    f"backend: {backend_name()} · {hold_hint}",
-                    f"{tap} {hotkey_label} to record, hold to stream.",
-                )
+            # A model download changes what holding can do: re-say it.
+            on_main_thread(self._refresh_menu_text)
+            rumps.notification(*describe.ready_notification(self._config | {"mode": self._mode}))
         except Exception as e:
             print(f"warmup failed: {e}", flush=True)
             on_main_thread(lambda: self._set_status_icon("error"))
@@ -770,15 +755,10 @@ class VlowApp(rumps.App):
         the model can't stream, we refuse rather than quietly uploading their
         audio; "auto" does permit the cloud, so there it falls back.
         """
-        local_ready = local_models.selected_key() == "parakeet-tdt-0.6b-v3" and (
-            local_models.is_downloaded(local_models.selected())
-        )
-        backend = backend_name()
-        if backend == "assemblyai":
-            return stream_aai.StreamingSession, "assemblyai"
-        if local_ready:
+        route = describe.streaming_route()
+        if route == "on-device":
             return stream_mlx.StreamingSession, "on-device"
-        if backend == "mlx":
+        if route == "whisper":
             rumps.notification(
                 "vlow can't stream on-device",
                 "",
