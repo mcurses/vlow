@@ -176,6 +176,7 @@ def install(
     try:
         _download(url, dmg, on_progress)
         on_progress(1.0, "Installing…")
+        verify_dmg(dmg)  # before mounting: a swapped asset never gets attached
         _run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(dmg)])
         mounted = True
         source = next(mount.glob("*.app"), None)
@@ -209,23 +210,39 @@ def install(
     return target
 
 
+def verify_dmg(dmg: Path, team_id: str = RELEASE_TEAM_ID) -> None:
+    """Raise UpdateError unless the downloaded disk image is signed by a
+    Developer ID certificate Apple issued to `team_id` and is notarized
+    (Gatekeeper accepts it). Runs before hdiutil ever reads the image."""
+    requirement = f'=anchor apple generic and certificate leaf[subject.OU] = "{team_id}"'
+    _require(["codesign", "--verify", "--strict", "-R", requirement, str(dmg)],
+             "The download is not a genuine vlow release")
+    _require(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature", str(dmg)],
+             "macOS does not accept the download (not notarized, or revoked)")
+
+
+def _require(cmd: list[str], message: str) -> None:
+    check = subprocess.run(cmd, capture_output=True, text=True)
+    if check.returncode != 0:
+        reason = check.stderr.strip().splitlines()[-1:] or ["unknown reason"]
+        raise UpdateError(f"{message}: {reason[0]}")
+
+
 def verify_signature(app: Path, team_id: str = RELEASE_TEAM_ID) -> None:
     """Raise UpdateError unless `app` is vlow with an intact code signature
-    from a Developer ID certificate Apple issued to `team_id`. Guards the swap
-    against a tampered or foreign download, including one signed with a
-    self-made certificate that merely names the team."""
+    from a Developer ID certificate Apple issued to `team_id`, and that
+    Gatekeeper accepts. Guards the swap against a tampered or foreign
+    download, including one signed with a self-made certificate that merely
+    names the team."""
     requirement = (
         f'=anchor apple generic and identifier "{BUNDLE_ID}" '
         f'and certificate leaf[subject.OU] = "{team_id}"'
     )
-    check = subprocess.run(
-        ["codesign", "--verify", "--deep", "--strict", "-R", requirement, str(app)],
-        capture_output=True,
-        text=True,
-    )
-    if check.returncode != 0:
-        reason = check.stderr.strip().splitlines()[-1:] or ["unknown reason"]
-        raise UpdateError(f"The downloaded app is not a genuine vlow release: {reason[0]}")
+    _require(["codesign", "--verify", "--deep", "--strict", "-R", requirement, str(app)],
+             "The downloaded app is not a genuine vlow release")
+    # Gatekeeper's own verdict on top: notarized, and the certificate not revoked.
+    _require(["spctl", "--assess", "--type", "execute", str(app)],
+             "macOS does not accept the downloaded app (not notarized, or revoked)")
 
 
 def _download(url: str, dest: Path, on_progress: Progress) -> None:
