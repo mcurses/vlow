@@ -968,23 +968,15 @@ class VlowApp(rumps.App):
         front = frontmost_app()
         note = " (vlow itself is active — using the app before it)" if is_self(front) else ""
         _log(f"target app: {app_label(self._target_app)}{note}")
-        # In meum the app alone is too coarse: remember the tab, so the text
-        # lands there even if the user switches workspaces meanwhile.
-        focused = meum.focused() if meum.is_meum(self._target_app) else None
-        self._target_meum_tab = focused.tab if focused else None
-        if focused:
-            who = ", ".join(filter(None, [focused.workspace, focused.name, *focused.labels]))
-            _log(f"target meum tab: {focused.tab}" + (f" ({who})" if who else ""))
-        # Show where the text goes (workspace and the session's roles), so a
-        # recording started in the wrong tab is caught before it is spoken.
-        # The session name tells the user nothing, so it isn't shown.
+        self._target_meum_tab = None
         if self._overlay is not None:
-            self._overlay.set_target(focused.caption() if focused else None)
+            self._overlay.set_target(None)
         self._set_status_icon("recording")
         # Pending transcriptions move out into blobs: the pill is the mic now.
         self._sync_overlay()
-        # Re-create the Recorder each session so device selection (and any
-        # newly-attached BT mic) takes effect.
+        # The mic opens first: nothing below may delay it, or the first
+        # words are not recorded. Re-create the Recorder each session so
+        # device selection (and any newly-attached BT mic) takes effect.
         self._recorder = Recorder(device=self._input_device, on_level=self._on_level)
         try:
             self._recorder.start()
@@ -992,6 +984,26 @@ class VlowApp(rumps.App):
             print(f"failed to start audio: {e}")
             rumps.notification("vlow audio error", "", str(e))
             self._reset()
+            return
+        # In meum the app alone is too coarse: remember the tab, so the text
+        # lands there even if the user switches workspaces meanwhile. Only
+        # when the text goes back to where it started; otherwise the pill
+        # must not promise a tab.
+        if self._config.get("paste_to_origin_app", True) and meum.is_meum(self._target_app):
+            t0 = time.monotonic()
+            focused = meum.focused()
+            took = time.monotonic() - t0
+            if took > 0.25:
+                _log(f"meum took {took:.2f}s to name the focused tab")
+            self._target_meum_tab = focused.tab if focused else None
+            if focused:
+                who = ", ".join(filter(None, [focused.workspace, *focused.labels]))
+                _log(f"target meum tab: {focused.tab}" + (f" ({who})" if who else ""))
+            # Show where the text goes (workspace and the session's labels),
+            # so a recording started in the wrong tab is caught while it is
+            # spoken. The session name tells the user nothing, so it isn't shown.
+            if self._overlay is not None:
+                self._overlay.set_target(focused.caption() if focused else None)
 
     def _stop_and_transcribe(self, press_return: bool = False) -> None:
         """Hand the recording to the queue and go straight back to idle, so
