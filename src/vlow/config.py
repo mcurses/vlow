@@ -18,7 +18,27 @@ _DEFAULTS = {
     "hold_to_stream": True,  # toggle mode: hold the hotkey to stream live (AssemblyAI)
     "tap_to_record": "double",  # toggle mode: "double" or "single" tap starts and stops
     "known_words": [],  # bias all backends toward these names/terms
+    "aai_region": "eu",  # where AssemblyAI processes and stores: "eu" or "us"
+    "aai_keep_remote": False,  # False: delete each transcript at AssemblyAI once read
 }
+
+# Per region: the pre-recorded API and the streaming host. EU keeps audio and
+# transcripts inside the EU.
+AAI_REGIONS = {
+    "eu": ("https://api.eu.assemblyai.com", "streaming.eu.assemblyai.com"),
+    "us": ("https://api.assemblyai.com", "streaming.us.assemblyai.com"),
+}
+
+
+def aai_region() -> str:
+    """The AssemblyAI region from config.toml (re-read per call, like
+    known_words); anything unknown falls back to EU."""
+    region = str(load().get("aai_region") or "eu").lower()
+    return region if region in AAI_REGIONS else "eu"
+
+
+def aai_keep_remote() -> bool:
+    return load().get("aai_keep_remote") is True
 
 
 def known_words() -> list[str]:

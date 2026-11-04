@@ -31,6 +31,8 @@ struct SettingsData: Codable, Equatable {
     var auto_threshold_sec: Double = 60
     var assemblyai_api_key = ""
     var aai_language = ""
+    var aai_region = "eu"  // eu | us
+    var aai_keep_remote = false
     var known_words: [String] = []
     var check_updates = true
     var start_at_login = false
@@ -429,11 +431,22 @@ private struct SettingsView: View {
                     "Language", text: $model.data.aai_language,
                     prompt: Text("auto-detect")
                 )
+                Picker("Region", selection: $model.data.aai_region) {
+                    Text("EU").tag("eu")
+                    Text("US").tag("us")
+                }
+                Toggle(isOn: Binding(get: { !model.data.aai_keep_remote },
+                                     set: { model.data.aai_keep_remote = !$0 })) {
+                    Text("Delete transcripts at AssemblyAI")
+                    Text("Right after vlow has the text; the recording stays on this Mac")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             } header: {
                 Text("AssemblyAI")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Needed for the cloud and auto backends, and for hold-to-stream unless you are streaming on-device with Parakeet. Language is an ISO 639-1 code such as de or en; leave it empty to auto-detect.")
+                    Text("Needed for the cloud and auto backends, and for hold-to-stream unless you are streaming on-device with Parakeet. Language is an ISO 639-1 code such as de or en; leave it empty to auto-detect. EU keeps your audio and text inside the EU.")
                     Link("Get an API key…", destination: URL(string: "https://www.assemblyai.com/dashboard/api-keys")!)
                 }
             }

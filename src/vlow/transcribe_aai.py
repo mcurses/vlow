@@ -1,10 +1,11 @@
 import os
 import tempfile
+import threading
 import wave
 
 import numpy as np
 
-from .config import known_words
+from .config import AAI_REGIONS, aai_keep_remote, aai_region, known_words
 
 # Universal-3.5 Pro handles mid-sentence code-switching (18 languages incl.
 # de/en) natively once language_detection is on; universal-2 is the fallback.
@@ -24,6 +25,7 @@ def _build_config():
             "Set ASSEMBLYAI_API_KEY in env to use the assemblyai backend."
         )
     aai.settings.api_key = key
+    aai.settings.base_url = AAI_REGIONS[aai_region()][0]
 
     extras: dict = {"speech_models": MODELS}
     lang = os.environ.get("VLOW_AAI_LANGUAGE")
@@ -65,6 +67,10 @@ def transcribe(audio: np.ndarray) -> str:
             pcm16 = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
             w.writeframes(pcm16)
         transcript = aai.Transcriber(config=config).transcribe(path)
+        if transcript.id and not aai_keep_remote():
+            # Off the paste path: the text is ours already. Also after an
+            # error, the uploaded audio sits with the transcript otherwise.
+            threading.Thread(target=delete_remote, args=(transcript.id,), daemon=True).start()
         if transcript.status == aai.TranscriptStatus.error:
             raise RuntimeError(f"AssemblyAI: {transcript.error}")
         return (transcript.text or "").strip()
@@ -73,3 +79,22 @@ def transcribe(audio: np.ndarray) -> str:
             os.unlink(path)
         except OSError:
             pass
+
+
+def delete_remote(transcript_id: str) -> bool:
+    """Delete a transcript at AssemblyAI (the uploaded audio goes with it),
+    then fetch it again to check that nothing is left."""
+    import assemblyai as aai
+
+    try:
+        aai.Transcript.delete_by_id(transcript_id)
+        after = aai.Transcript.get_by_id(transcript_id)
+        left = (after.text or "").strip()
+        if getattr(after, "words", None) or left not in ("", "Deleted by user."):
+            print(f"AssemblyAI transcript {transcript_id} still has content after delete", flush=True)
+            return False
+        print(f"AssemblyAI transcript {transcript_id} deleted", flush=True)
+        return True
+    except Exception as e:
+        print(f"could not delete AssemblyAI transcript {transcript_id}: {e!r}", flush=True)
+        return False

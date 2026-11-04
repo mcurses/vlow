@@ -60,7 +60,12 @@ class StreamingSession:
                 "ASSEMBLYAI_API_KEY required for ptt streaming."
             )
 
-        self._client = StreamingClient(StreamingClientOptions(api_key=key))
+        from .config import AAI_REGIONS, aai_region
+        # Streaming keeps nothing to delete (AssemblyAI retains no streaming
+        # audio or text for accounts opted out of training); the region still
+        # decides where it is processed.
+        host = AAI_REGIONS[aai_region()][1]
+        self._client = StreamingClient(StreamingClientOptions(api_key=key, api_host=host))
         self._client.on(StreamingEvents.Turn, self._on_turn)
         self._client.on(StreamingEvents.Error, self._on_error)
         from .config import known_words

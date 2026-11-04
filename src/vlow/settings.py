@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 from . import login_item
-from .config import CONFIG_PATH, TOML_TO_ENV, load as load_config
+from .config import AAI_REGIONS, CONFIG_PATH, TOML_TO_ENV, load as load_config
 from .hotkey import HOTKEYS
 from .local_models import DEFAULT_MODEL, MODELS
 from .replay import validate_hotkey
@@ -33,6 +33,8 @@ DEFAULTS: dict = {
     "auto_threshold_sec": DEFAULT_AUTO_THRESHOLD_SEC,
     "assemblyai_api_key": "",
     "aai_language": "",
+    "aai_region": "eu",
+    "aai_keep_remote": False,
     "known_words": ["vlow"],
     "check_updates": True,
 }
@@ -132,6 +134,11 @@ def normalize(data: dict) -> dict:
 
     out["assemblyai_api_key"] = str(data.get("assemblyai_api_key") or "").strip()
     out["aai_language"] = str(data.get("aai_language") or "").strip().lower()
+    region = str(data.get("aai_region") or DEFAULTS["aai_region"]).lower()
+    if region not in AAI_REGIONS:
+        raise ValueError(f"aai_region must be one of {tuple(AAI_REGIONS)}, got {region!r}")
+    out["aai_region"] = region
+    out["aai_keep_remote"] = _bool(data.get("aai_keep_remote", DEFAULTS["aai_keep_remote"]))
 
     words: list[str] = []
     for w in data.get("known_words") or []:

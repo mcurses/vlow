@@ -51,6 +51,20 @@ mid-sentence code-switching across 18 languages; force one with an ISO 639-1
 code. Speech models are `["universal-3-5-pro", "universal-2"]` in fallback
 order; the hold gesture streams through Universal-3.5 Pro Realtime.
 
+### Where your audio goes, and how long it stays
+
+- **Region:** EU by default. AssemblyAI's EU servers (Dublin) process and
+  store the audio and text, for recordings and for streaming alike. Set
+  `aai_region = "us"` to use the US servers instead.
+- **Recordings are deleted at AssemblyAI** right after vlow has the text,
+  the uploaded audio with them, and vlow checks that nothing is left.
+  This also happens when a transcription fails. Your own copy stays in
+  `~/Library/Application Support/vlow/recordings/`. Set
+  `aai_keep_remote = true` to keep them in your AssemblyAI account.
+- **Streaming** leaves nothing to delete: AssemblyAI keeps no streaming
+  audio or text for accounts that are opted out of model training. Only
+  usage metadata (duration, time) is kept for billing.
+
 ## Known words
 
 Names and terms every backend is nudged toward. The list is re-read on every
@@ -115,6 +129,8 @@ local_model = "whisper-large-v3"   # or parakeet-tdt-0.6b-v3 — the model behin
 auto_threshold_sec = 60     # used when backend = "auto"
 assemblyai_api_key = "…"    # or ASSEMBLYAI_API_KEY in .env / the environment
 aai_language = "de"         # empty / omitted → AssemblyAI auto-detects
+aai_region = "eu"           # eu | us — where AssemblyAI processes and stores
+aai_keep_remote = false     # true keeps transcripts in your AssemblyAI account
 known_words = ["Kubernetes", "vlow"]    # bias all backends toward these names
 check_updates = true        # daily GitHub Releases check
 ```
