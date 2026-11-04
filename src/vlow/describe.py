@@ -94,3 +94,29 @@ def ready_notification(config: dict) -> tuple[str, str, str]:
     message = f"{tap} {key} to record"
     message += ", hold to stream." if route in ("on-device", "assemblyai") else "."
     return "vlow ready", f"{backend} · {_ROUTE_WORDS[route]}", message
+
+
+# System Settings → Keyboard → "Press 🌐 key to", by its stored value.
+_FN_ACTIONS = {
+    1: "changes the input source",
+    2: "shows Emoji & Symbols",
+    3: "starts macOS dictation",
+}
+
+
+def fn_key_action() -> str:
+    """What macOS itself does on a Fn / Globe press, in words; "" when it
+    does nothing (or the setting can't be read). With Fn as the hotkey any
+    action here fires on the same taps vlow listens to."""
+    try:
+        from CoreFoundation import CFPreferencesCopyAppValue
+
+        value = CFPreferencesCopyAppValue("AppleFnUsageType", "com.apple.HIToolbox")
+    except Exception:
+        return ""
+    if value is None:  # never changed: macOS acts on the key by default
+        return "reacts to it too"
+    try:
+        return _FN_ACTIONS.get(int(value), "")
+    except (TypeError, ValueError):
+        return ""

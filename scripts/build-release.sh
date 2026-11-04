@@ -172,7 +172,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>vlow captures microphone audio for transcription.</string>
+    <string>vlow records your voice to transcribe it, on this Mac or at AssemblyAI if you chose it in Settings.</string>
     <key>NSHumanReadableCopyright</key>
     <string>vlow — local voice dictation</string>
 </dict>

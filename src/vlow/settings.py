@@ -87,6 +87,14 @@ def current() -> dict:
     from .updater import current_version  # local import: updater pulls in AppKit lazily
 
     out["app_version"] = current_version()
+    # Read-only facts the window explains: what macOS does with the Fn key
+    # itself, and where the recordings are kept.
+    from .describe import fn_key_action
+    from .recordings import KEEP, RECORDINGS_DIR
+
+    out["fn_key_action"] = fn_key_action()
+    out["recordings_dir"] = str(RECORDINGS_DIR)
+    out["recordings_kept"] = KEEP
     return out
 
 

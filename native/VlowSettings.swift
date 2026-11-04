@@ -42,6 +42,9 @@ struct SettingsData: Codable, Equatable {
     var cli_path_line = ""
     var config_path = ""
     var app_version = ""
+    var fn_key_action = ""  // what macOS itself does on a Globe press; "" = nothing
+    var recordings_dir = ""
+    var recordings_kept = 3
     var local_models: [LocalModelInfo] = []  // read-only, from local_models.py
 }
 
@@ -287,6 +290,19 @@ private struct SettingsView: View {
                     Text("Left Option").tag("left_opt")
                     Text("Right Command").tag("right_cmd")
                 }
+                if model.data.hotkey == "fn" && !model.data.fn_key_action.isEmpty {
+                    LabeledContent {
+                        Button("Keyboard Settings…") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
+                        }
+                    } label: {
+                        Label("macOS uses this key too", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text("A press of Fn / Globe \(model.data.fn_key_action). Set \u{201C}Press 🌐 key to\u{201D} to Do Nothing, or pick another hotkey.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Picker("Mode", selection: $model.data.mode) {
                     Text("Toggle").tag("toggle")
                     Text("Push to talk").tag("ptt")
@@ -334,12 +350,15 @@ private struct SettingsView: View {
             } header: {
                 Text("Dictation")
             } footer: {
-                if model.data.mode == "ptt" {
-                    Text("Hold \(hotkeyName) to stream live \(streamTarget == "on-device" ? "on-device" : "via AssemblyAI"); release to stop.")
-                } else if model.data.hold_to_stream {
-                    Text("\(tapWord) \(hotkeyName) to start recording and again to stop and paste. Hold it to stream live \(streamTarget == "on-device" ? "on-device" : "via AssemblyAI"). While recording, Option and Return twice stops, pastes and presses Return.")
-                } else {
-                    Text("\(tapWord) \(hotkeyName) to start recording and again to stop and paste. While recording, Option and Return twice stops, pastes and presses Return.")
+                VStack(alignment: .leading, spacing: 6) {
+                    if model.data.mode == "ptt" {
+                        Text("Hold \(hotkeyName) to stream live \(streamTarget == "on-device" ? "on-device" : "via AssemblyAI"); release to stop.")
+                    } else if model.data.hold_to_stream {
+                        Text("\(tapWord) \(hotkeyName) to start recording and again to stop and paste. Hold it to stream live \(streamTarget == "on-device" ? "on-device" : "via AssemblyAI"). While recording, Option and Return twice stops, pastes and presses Return.")
+                    } else {
+                        Text("\(tapWord) \(hotkeyName) to start recording and again to stop and paste. While recording, Option and Return twice stops, pastes and presses Return.")
+                    }
+                    Text("While you record, a glass pill shows your voice. Each small blob to its left is an earlier recording still being transcribed; texts arrive in the order you spoke them. In meum, the line above the pill (→ workspace · roles) names the tab the text will go to.")
                 }
             }
 
@@ -557,15 +576,39 @@ private struct SettingsView: View {
             }
 
             Section {
-                LabeledContent("Config file") {
+                LabeledContent {
+                    Button("Show in Finder") {
+                        let dir = model.data.recordings_dir
+                        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(URL(fileURLWithPath: dir))
+                    }
+                } label: {
+                    Text("Recordings")
+                    Text("The last \(model.data.recordings_kept) recordings and their text stay on this Mac, so nothing is lost if a transcription fails")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                LabeledContent {
                     Button("Show in Finder") {
                         NSWorkspace.shared.selectFile(model.data.config_path, inFileViewerRootedAtPath: "")
                     }
+                } label: {
+                    Text("Config file")
+                    Text(model.data.config_path)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                 }
-            } footer: {
-                Text(model.data.config_path)
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
+                LabeledContent {
+                    Button("Uninstall…") { model.onAction?("uninstall") }
+                } label: {
+                    Text("Uninstall vlow")
+                    Text("Stops it starting at login and removes the `vlow` command; asks before deleting models and recordings")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("On this Mac")
             }
         }
         .formStyle(.grouped)
