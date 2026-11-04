@@ -3,13 +3,14 @@
 <plist version="1.0">
 <dict>
     <!-- Hardened-runtime entitlements for a Developer ID signed build.
-         CPython + numba/llvmlite JIT need writable+executable memory and
-         load extension modules that carry other teams' signatures. -->
+         numba's llvmlite marks its own pages executable without MAP_JIT
+         (the kernel kills the selftest without allow-unsigned-executable-
+         memory: "Code Signature Invalid" in protectMappedMemory). Library
+         validation stays on: build-release.sh re-signs every nested Mach-O
+         with the release identity, so all loaded code carries vlow's team. -->
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-    <true/>
-    <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
     <key>com.apple.security.device.audio-input</key>
     <true/>
