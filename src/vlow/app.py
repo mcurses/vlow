@@ -13,6 +13,7 @@ def _log(msg: str) -> None:
 import numpy as np
 import rumps
 from ApplicationServices import (
+    AXIsProcessTrusted,
     AXIsProcessTrustedWithOptions,
     kAXTrustedCheckOptionPrompt,
 )
@@ -278,6 +279,43 @@ class VlowApp(rumps.App):
             self._check_updates(interactive=True)
         elif name == "installCli":
             threading.Thread(target=self._install_cli, daemon=True).start()
+        elif name == "uninstall":
+            self._uninstall()
+
+    def _uninstall(self) -> None:
+        """Settings → Uninstall…: ask, clean up, show what is left, quit."""
+        from . import uninstall
+
+        choice = alert(
+            "Uninstall vlow?",
+            "vlow quits, stops starting at login and removes the `vlow` command.\n\n"
+            f"\"Uninstall and Delete Data\" also deletes {uninstall.data_summary()}.",
+            ok="Uninstall",
+            cancel="Cancel",
+            other="Uninstall and Delete Data",
+        )
+        if choice == 0:
+            return
+        delete_data = choice == -1
+        _log(f"uninstall (delete data: {delete_data})")
+        try:
+            uninstall.remove(delete_data, log=_log)
+        except Exception as e:
+            _log(f"uninstall failed: {e!r}")
+            alert("Uninstall failed", str(e))
+            return
+        from .updater import app_path
+
+        app = app_path()
+        alert("vlow is uninstalled", uninstall.leftover())
+        if app is not None:
+            import subprocess as _sp
+
+            _sp.run(["open", "-R", str(app)], check=False)
+        # Under launchd, bootout ends this process; otherwise quit normally
+        # (KeepAlive never restarts a successful exit).
+        uninstall.stop_running()
+        rumps.quit_application()
 
     def _install_cli(self) -> None:
         """Settings → "The `vlow` command". force=True because pressing the
@@ -654,6 +692,33 @@ class VlowApp(rumps.App):
         # asks the login shell for its PATH, which can take a moment.
         threading.Thread(target=self._refresh_cli_link, daemon=True).start()
         threading.Thread(target=self._auto_update_loop, daemon=True).start()
+        threading.Thread(target=self._watch_accessibility, args=(trusted,), daemon=True).start()
+
+    def _watch_accessibility(self, trusted: bool) -> None:
+        """The launch check only covers launch. Losing the grant later (it
+        was removed in System Settings, or macOS dropped it) silently stops
+        the hotkey, so look once a minute and say so, once per loss."""
+        while True:
+            time.sleep(60)
+            try:
+                now = bool(AXIsProcessTrusted())
+            except Exception:
+                continue
+            if now == trusted:
+                continue
+            trusted = now
+            _log(f"accessibility trusted={now} (changed while running)")
+            if now:
+                rumps.notification(
+                    "vlow has Accessibility again", "", "Relaunch vlow so the hotkey works again."
+                )
+            else:
+                rumps.notification(
+                    "vlow lost Accessibility",
+                    "The hotkey and pasting stop working.",
+                    "Grant it again in System Settings → Privacy & Security → Accessibility, "
+                    "then relaunch vlow.",
+                )
 
     def _refresh_cli_link(self) -> None:
         """Keep `vlow` on PATH pointing here, silently — ~/.local/bin is the

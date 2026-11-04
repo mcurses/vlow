@@ -7,6 +7,7 @@
     vlow start|stop|restart control the background vlow (launchd)
     vlow status|logs        is it running, and what has it been saying
     vlow install-cli        put `vlow` on your PATH (~/.local/bin)
+    vlow uninstall          remove vlow from this Mac
 
 The service commands used to be a separate shell script also called vlow,
 which shadowed this one on PATH — see service.py.
@@ -218,6 +219,21 @@ def _parser() -> argparse.ArgumentParser:
         help="replace whatever is at that path, even if vlow did not put it there",
     )
 
+    un = sub.add_parser(
+        "uninstall",
+        help="remove vlow from this Mac (login agent, the `vlow` command, optionally your data)",
+    )
+    un.add_argument("-y", "--yes", action="store_true", help="don't ask; keeps your data unless --delete-data")
+    data = un.add_mutually_exclusive_group()
+    data.add_argument(
+        "--delete-data", dest="delete_data", action="store_const", const=True,
+        help="also delete the models, recordings, settings and logs",
+    )
+    data.add_argument(
+        "--keep-data", dest="delete_data", action="store_const", const=False,
+        help="keep the models, recordings, settings and logs",
+    )
+
     tr = sub.add_parser("transcribe", help="transcribe audio files")
     tr.add_argument("files", nargs="+", metavar="FILE", help="any format ffmpeg can decode")
     tr.add_argument("-o", "--output", metavar="PATH", help="write to a file instead of stdout")
@@ -244,6 +260,10 @@ def main() -> None:
 
     # Service commands talk to launchd and print a report; they want neither
     # the startup banner nor a config load, and `logs` execs into tail.
+    if args.command == "uninstall":
+        from . import uninstall
+
+        sys.exit(uninstall.cli(args.yes, args.delete_data))
     if args.command in ("start", "stop", "restart", "status", "logs", "install-cli"):
         from . import service
 
