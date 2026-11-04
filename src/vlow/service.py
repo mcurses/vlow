@@ -114,7 +114,12 @@ def status() -> int:
 def logs(lines: int = 20) -> int:
     """Live tail of the error log — the one launchd writes vlow's stderr to."""
     if not ERR_LOG.exists():
-        return _fail(f"no log at {ERR_LOG} — vlow logs there only when launchd starts it.")
+        return _fail(
+            f"no log at {ERR_LOG} yet.\n"
+            "       vlow writes that file when it runs in the background "
+            "(Settings → \"Start vlow at login\", then 'vlow start').\n"
+            "       Started from a terminal, vlow logs into that terminal instead."
+        )
     try:
         os.execvp("tail", ["tail", "-n", str(lines), "-F", str(ERR_LOG)])
     except OSError as e:

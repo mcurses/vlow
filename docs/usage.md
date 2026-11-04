@@ -23,7 +23,8 @@ A tap only counts on its own: the hotkey held together with another key
 (Option+e, Fn+←) is typing, not a tap, so a single-tap Option key doesn't
 start recordings while you write. With Fn as the hotkey, set *System
 Settings → Keyboard → Press 🌐 key to* **Do Nothing**, or macOS reacts to
-the same taps.
+the same taps. Settings warns next to the hotkey while it isn't, with a
+button to that page.
 
 If you never want the hold gesture, turn off **Hold to stream live** — the
 hotkey then only reacts to taps.
@@ -114,9 +115,21 @@ on the clipboard for you to paste yourself is an ordinary entry.
 
 ## Menubar
 
+The menu's first lines say how to dictate with your current settings, for
+example "Double-tap Fn / Globe to record · hold to stream" and "⌥ Return
+twice while recording: paste and send". "hold to stream" only appears when
+holding can stream right now. The next line names the backend.
+
 The icon reflects state: mic idle, dimmed mic loading, red mic recording,
 waveform transcribing, warning triangle error. A small floating overlay also
 shows the current state while you record.
+
+When a dictation ends up nowhere, a notification says why: the
+transcription failed (with the reason), no speech was heard, or the
+microphone delivered only silence, which usually means vlow has no
+Microphone permission. The audio is kept either way (see
+[Recovery](#recovery--the-last-three-recordings-are-always-on-disk)).
+If vlow loses the Accessibility permission while it runs, it says so too.
 
 If the hotkey misfires, the dropdown has reliable fallbacks:
 
@@ -149,6 +162,7 @@ vlow transcribe talk.m4a  # transcribe a file to stdout
 vlow status               # is vlow running, and what did it last say
 vlow logs                 # follow the log (Ctrl-C to stop)
 vlow start|stop|restart   # steer the background vlow
+vlow uninstall            # remove vlow from this Mac (see Uninstall)
 ```
 
 ### Getting `vlow` on your PATH
@@ -187,6 +201,9 @@ go to stdout and progress to stderr, so piping gives you the text alone.
 
 Set `VLOW_DEBUG=1` to print hotkey diagnostics while the app runs.
 
+Only one menubar vlow runs at a time. A bare `vlow` while one is running
+says so, with its pid, instead of starting a second copy.
+
 ## Recovery — the last three recordings are always on disk
 
 Every session, batch or streaming, writes its raw audio to
@@ -212,3 +229,20 @@ open -R "$(ls -d "$HOME/Library/Application Support/vlow/recordings/"*.wav | tai
 # Transcribe one again, with any backend
 vlow transcribe "$HOME/Library/Application Support/vlow/recordings/<date>_<time>.wav"
 ```
+
+## Uninstall
+
+**Settings → On this Mac → Uninstall…**, or from a terminal:
+
+```bash
+vlow uninstall               # asks whether to delete your data too
+vlow uninstall --yes         # no questions; keeps your data
+vlow uninstall --delete-data # also deletes models, recordings, settings, logs
+```
+
+Either way vlow quits, stops starting at login and removes the `vlow`
+command from `~/.local/bin`. Your data goes only if you say so: the
+downloaded models (in `~/.cache/huggingface`, only vlow's own two),
+`~/Library/Application Support/vlow`, `~/.config/vlow` (which holds the
+AssemblyAI key) and `~/Library/Logs/vlow`. Then move vlow.app to the Trash;
+vlow shows you where it is.
