@@ -64,11 +64,15 @@ class TranscriptionQueue:
         deliver: Callable[[Job], None],
         on_change: Callable[[], None],
         log: Callable[[str], None] = lambda msg: None,
+        on_nothing: Callable[[Job], None] = lambda job: None,
     ) -> None:
         """`deliver` pastes one job's text (called on the delivery thread, in
         order). `on_change` fires whenever the pending set changes, so the
-        caller can refresh the overlay and menubar."""
+        caller can refresh the overlay and menubar. `on_nothing` gets a job
+        that failed or heard no speech, in its place in the order, so the
+        user is told instead of the blob just dissolving."""
         self._deliver = deliver
+        self._on_nothing = on_nothing
         self._on_change = on_change
         self._log = log
         self._lock = threading.Lock()
@@ -180,6 +184,8 @@ class TranscriptionQueue:
         try:
             if job.text.strip():
                 self._deliver(job)
+            else:
+                self._on_nothing(job)
         except Exception as e:
             self._log(f"{job.id} delivery failed: {e!r}")
         finally:

@@ -10,6 +10,7 @@ from pathlib import Path
 def _log(msg: str) -> None:
     print(f"[vlow {time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr, flush=True)
 
+import numpy as np
 import rumps
 from ApplicationServices import (
     AXIsProcessTrustedWithOptions,
@@ -59,6 +60,24 @@ from .settings_window import (
 )
 from . import stream_aai, stream_mlx
 from .transcribe import backend_name, transcribe, warmup
+
+
+# A denied microphone delivers exact digital zeros; a quiet room still
+# measures around 1e-3. Anything below this is no signal at all.
+SILENCE_PEAK = 1e-4
+
+
+def _is_silent(audio) -> bool:
+    return audio.size > 0 and float(np.abs(audio).max()) < SILENCE_PEAK
+
+
+def _notify_silent() -> None:
+    rumps.notification(
+        "vlow heard only silence",
+        "The microphone gave no signal.",
+        "Check System Settings → Privacy & Security → Microphone, "
+        "and the Input Device in vlow's menu.",
+    )
 
 
 def request_accessibility() -> bool:
@@ -153,6 +172,7 @@ class VlowApp(rumps.App):
             deliver=self._deliver_job,
             on_change=self._on_queue_change,
             log=_log,
+            on_nothing=self._on_job_empty,
         )
         n = recordings_sweep()
         if n:
@@ -816,6 +836,15 @@ class VlowApp(rumps.App):
             if session is not None:
                 text = session.stop()  # late finals fire via on_final during this
                 save_transcript(getattr(session, "recording_path", None), text)
+                if not (text or "").strip() and not self._pasted_in_session:
+                    pcm = np.frombuffer(session.snapshot_pcm16(), dtype=np.int16)
+                    if pcm.size and _is_silent(pcm.astype(np.float32) / 32768.0):
+                        _notify_silent()
+                    elif pcm.size >= 16000:  # under a second is a slipped key, not a dictation
+                        rumps.notification(
+                            "vlow heard no speech", "Nothing was pasted.",
+                            "The audio is saved: menubar → Reveal Last Recording.",
+                        )
         except Exception as e:
             print(f"stream stop error: {e}", flush=True)
         finally:
@@ -928,13 +957,32 @@ class VlowApp(rumps.App):
             traceback.print_exc()
             sys.stderr.flush()
             return
-        if audio.size == 0:
-            _log("nothing captured — not queueing")
+        if audio.size == 0 or _is_silent(audio):
+            _log(f"nothing captured ({audio.size / 16000:.1f}s, silent) — not queueing")
             on_main_thread(lambda: (self._sync_overlay(), self._refresh_status_icon()))
+            if audio.size:
+                _notify_silent()
             return
         if not self._config.get("paste_to_origin_app", True):
             target = meum_tab = None  # paste wherever focus is when the text is ready
         self._queue.submit(audio, target, meum_tab, press_return)
+
+    def _on_job_empty(self, job) -> None:
+        """A transcription failed or came back empty: say so, rather than let
+        its blob dissolve with nothing pasted."""
+        if job.error:
+            reason = job.error.splitlines()[0][:160] if job.error.strip() else "unknown error"
+            rumps.notification(
+                "Transcription failed",
+                reason,
+                "The audio is saved: menubar → Reveal Last Recording.",
+            )
+        else:
+            rumps.notification(
+                "vlow heard no speech",
+                "Nothing was pasted.",
+                "The audio is saved: menubar → Reveal Last Recording.",
+            )
 
     def _on_queue_change(self) -> None:
         """Queue depth changed (any thread) — resync the overlay and icon."""
