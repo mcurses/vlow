@@ -1,5 +1,4 @@
 import os
-import subprocess
 import time
 
 import objc
@@ -7,7 +6,9 @@ import objc
 from AppKit import (
     NSApplicationActivateIgnoringOtherApps,
     NSPasteboard,
+    NSPasteboardContentsCurrentHostOnly,
     NSPasteboardItem,
+    NSPasteboardTypeString,
     NSWorkspace,
     NSWorkspaceApplicationKey,
     NSWorkspaceDidActivateApplicationNotification,
@@ -31,9 +32,28 @@ KEYCODE_RETURN = 36
 POST_PASTE_WAIT_SEC = 0.15
 
 
-def set_clipboard(text: str) -> None:
-    proc = subprocess.Popen(["pbcopy"], stdin=subprocess.PIPE)
-    proc.communicate(input=text.encode("utf-8"))
+# Markers from nspasteboard.org that clipboard managers honor: don't record
+# this (transient), and don't show it (concealed).
+_TRANSIENT = "org.nspasteboard.TransientType"
+_CONCEALED = "org.nspasteboard.ConcealedType"
+
+
+def set_clipboard(text: str, transient: bool = True) -> None:
+    """Put `text` on the clipboard for vlow's own Cmd+V. By default it stays
+    on this Mac (no Universal Clipboard) and clipboard managers skip it: it
+    is only there for the paste. `transient=False` is for text the user is
+    meant to paste themselves later; that one is an ordinary clipboard entry."""
+    pb = NSPasteboard.generalPasteboard()
+    if transient:
+        pb.prepareForNewContentsWithOptions_(NSPasteboardContentsCurrentHostOnly)
+    pb.clearContents()
+    item = NSPasteboardItem.alloc().init()
+    item.setString_forType_(text, NSPasteboardTypeString)
+    if transient:
+        item.setString_forType_("", _TRANSIENT)
+        item.setString_forType_("", _CONCEALED)
+    if not pb.writeObjects_([item]):
+        raise RuntimeError("could not write to the clipboard")
 
 
 def synth_cmd_v() -> None:

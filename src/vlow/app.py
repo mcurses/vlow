@@ -1027,7 +1027,7 @@ class VlowApp(rumps.App):
             if code == "method_not_found":
                 return False
             _log(f"meum paste into {tab} failed ({e}); text left on the clipboard")
-        set_clipboard(text)
+        set_clipboard(text, transient=False)  # meant for the user's own ⌘V
         reason = {
             "not_found": "The meum tab you dictated into is closed.",
             "offline": "meum isn't running.",

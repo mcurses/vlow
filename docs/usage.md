@@ -107,6 +107,11 @@ arrives while you are still talking.
 
 vlow never pastes into itself.
 
+Pasting goes through the clipboard for a moment; your own clipboard is put
+back right after. The dictated text is marked so clipboard managers don't
+record it, and it stays on this Mac (no Universal Clipboard). Only text left
+on the clipboard for you to paste yourself is an ordinary entry.
+
 ## Menubar
 
 The icon reflects state: mic idle, dimmed mic loading, red mic recording,
