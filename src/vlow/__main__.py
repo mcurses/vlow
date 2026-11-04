@@ -148,6 +148,20 @@ def selftest(require_bundle: bool = False) -> int:
 
 
 def run_app() -> None:
+    from . import single
+
+    other = single.claim()
+    if other is not None:
+        who = f" (pid {other})" if other > 0 else ""
+        print(
+            f"vlow is already running{who}; it sits in the menubar.\n"
+            "Use 'vlow restart' to restart it, or see 'vlow --help' for the commands.",
+            file=sys.stderr,
+        )
+        # Under launchd a failing exit would be retried every few seconds
+        # (KeepAlive restarts unsuccessful exits); a refusal is no failure.
+        sys.exit(0 if os.environ.get("XPC_SERVICE_NAME") == "com.vlow" else 1)
+
     from AppKit import NSApplication, NSApplicationActivationPolicyAccessory
 
     from .app import VlowApp
