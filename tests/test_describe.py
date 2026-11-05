@@ -149,3 +149,12 @@ def test_auto_without_key_keeps_long_recordings_on_this_mac(setup):
     assert transcribe.resolve_backend(long) == "mlx"
     setup("auto", PARAKEET, key="k")
     assert transcribe.resolve_backend(long) == "assemblyai"
+
+
+def test_failure_reasons_never_carry_raw_details():
+    from vlow.app import _reason_phrase
+    assert _reason_phrase("HTTPError 401: Unauthorized at https://api.eu.assemblyai.com/v2") == \
+        "AssemblyAI rejected the API key"
+    assert _reason_phrase("[Errno 2] No such file: '/Users/someone/x.wav'") == \
+        "transcription error (details in vlow logs)"
+    assert _reason_phrase("") == ""

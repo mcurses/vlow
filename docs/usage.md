@@ -145,7 +145,7 @@ If vlow loses the Accessibility permission while it runs, it says so too.
 If the hotkey misfires, the dropdown has reliable fallbacks:
 
 - **Stop & Transcribe** — same as the second double-tap (queues the recording)
-- **Discard Recording** — drop the buffer, no paste
+- **Discard Recording** — stop without pasting (Escape does the same); the audio is kept with the recent recordings
 - **Re-paste Last** — works even without a re-paste shortcut configured
 - **Reveal Last Recording** — opens the raw audio in Finder
 - **Input Device** — see below

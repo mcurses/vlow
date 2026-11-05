@@ -68,6 +68,28 @@ from .transcribe import backend_name, transcribe, warmup
 SILENCE_PEAK = 1e-4
 
 
+def _reason_phrase(error: str) -> str:
+    """A failure in vlow's own words for the board: the raw exception can
+    carry a local path, a host name or an HTTP body, which must not leave
+    this Mac."""
+    if not error:
+        return ""
+    e = error.lower()
+    for needles, phrase in (
+        (("no assemblyai api key",), "no AssemblyAI API key"),
+        (("401", "unauthorized", "invalid api key", "authentication"), "AssemblyAI rejected the API key"),
+        (("429", "rate limit", "too many requests"), "AssemblyAI rate limit"),
+        (("timed out", "timeout"), "timed out"),
+        (("connection", "network", "resolve", "unreachable", "ssl"), "network problem"),
+        (("not downloaded",), "model not downloaded"),
+        (("downloading",), "model still downloading"),
+        (("memory", "metal"), "on-device model ran out of memory"),
+    ):
+        if any(n in e for n in needles):
+            return phrase
+    return "transcription error (details in vlow logs)"
+
+
 def _engine_word(backend: str) -> str:
     return "assemblyai" if backend == "assemblyai" else "on-device" if backend == "mlx" else backend
 
@@ -661,8 +683,21 @@ class VlowApp(rumps.App):
     def _menu_discard(self, _) -> None:
         _log(f"menu: discard (state={self._state.value})")
         if self._state == State.RECORDING:
-            self._recorder.stop()
+            # Nothing is pasted, but the audio is kept with the recent
+            # recordings, as streams keep theirs: a discard by mistake
+            # (Escape is quick to hit) can still be recovered.
+            recorder, self._recorder = self._recorder, Recorder()
             self._reset()
+
+            def keep():
+                try:
+                    audio = recorder.stop()
+                    if audio.size:
+                        _log(f"discarded recording kept at {save_float32(audio)}")
+                except Exception as e:
+                    _log(f"discard: keeping the audio failed: {e!r}")
+
+            threading.Thread(target=keep, daemon=True).start()
         elif self._state == State.STREAMING and self._stream is not None:
             try:
                 self._stream.stop()
@@ -1279,7 +1314,7 @@ class VlowApp(rumps.App):
         """A transcription failed or came back empty: say so, rather than let
         its blob dissolve with nothing pasted."""
         history.record("recording", job.seconds, _engine_word(job.backend),
-                       "failed" if job.error else "no speech", reason=job.error)
+                       "failed" if job.error else "no speech", reason=_reason_phrase(job.error))
         if job.error:
             reason = job.error.splitlines()[0][:160] if job.error.strip() else "unknown error"
             rumps.notification(

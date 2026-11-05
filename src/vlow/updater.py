@@ -78,6 +78,11 @@ def install_kind() -> str:
     return "none"
 
 
+def _bundle_version(app: Path) -> str:
+    with open(app / "Contents" / "Info.plist", "rb") as f:
+        return str(plistlib.load(f).get("CFBundleShortVersionString", "0"))
+
+
 def current_version() -> str:
     contents = bundle_contents()
     if contents is not None:
@@ -130,10 +135,13 @@ def check(timeout: float = 10.0) -> dict:
     if not latest or asset is None:
         raise UpdateError("The latest release has no DMG for Apple Silicon.")
     current = current_version()
+    url = asset["browser_download_url"]
+    if not url.startswith(f"{RELEASES_URL}/download/"):
+        raise UpdateError("The release's download is not on vlow's GitHub releases; not using it.")
     return {
         "latest": latest,
         "current": current,
-        "url": asset["browser_download_url"],
+        "url": url,
         "size": int(asset.get("size") or 0),
         "notes_url": release.get("html_url", RELEASES_URL),
         "is_newer": is_newer(latest, current),
@@ -159,6 +167,7 @@ def install(
     on_progress: Progress = lambda frac, text: None,
     target: Path | None = None,
     relaunch: bool = True,
+    require_newer: bool = True,
 ) -> Path:
     """Download the DMG at `url`, swap it in for `target` (default: the running
     bundle) and relaunch. Returns the installed path. Blocking — run on a
@@ -187,6 +196,14 @@ def install(
         _run(["ditto", str(source), str(staged)])  # preserves signatures/xattrs
         try:
             verify_signature(staged)
+            if require_newer:
+                # The tag said newer; the app itself must say so too, or a
+                # wrong asset could downgrade (and keep reinstalling).
+                staged_version = _bundle_version(staged)
+                if not is_newer(staged_version, current_version()):
+                    raise UpdateError(
+                        f"The downloaded app is version {staged_version}, not newer than "
+                        f"{current_version()}; not installing it.")
         except Exception:
             shutil.rmtree(staged, ignore_errors=True)
             raise
