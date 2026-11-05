@@ -402,8 +402,8 @@ class VlowApp(rumps.App):
         kind = updater.install_kind()
         if kind == "bundle":
             how = (
-                "vlow downloads the update, replaces itself and relaunches. "
-                "macOS will ask for Accessibility again."
+                "vlow downloads the update, checks its signature, replaces itself and "
+                "relaunches. If macOS asks for Accessibility again, grant it and relaunch vlow."
             )
         elif kind == "source":
             how = (

@@ -453,7 +453,7 @@ private struct SettingsView: View {
                 Text("On-device model")
             } footer: {
                 let blurb = model.data.local_models.first { $0.key == model.data.local_model }?.blurb ?? ""
-                Text(blurb + (blurb.isEmpty ? "" : " ") + "Needed for the on-device and auto backends; downloaded once from Hugging Face into ~/.cache/huggingface. The AssemblyAI backend works without it.")
+                Text(blurb + (blurb.isEmpty ? "" : " ") + "Both detect the language you speak by themselves. Needed for the on-device and auto backends; downloaded once from Hugging Face into ~/.cache/huggingface. The AssemblyAI backend works without it.")
             }
 
             Section {
@@ -546,7 +546,7 @@ private struct SettingsView: View {
             } header: {
                 Text("Updates")
             } footer: {
-                Text("Updates come from the vlow GitHub releases. Installing one downloads it, replaces the app and relaunches it. The downloaded app is ad-hoc signed, so macOS asks for Accessibility again afterwards; a source checkout pulls, syncs and rebuilds instead.")
+                Text("Updates come from the vlow GitHub releases. Installing one checks its signature, replaces the app and relaunches it; if macOS asks for Accessibility again, grant it and relaunch vlow. A source checkout pulls, syncs and rebuilds instead.")
             }
 
             Section {

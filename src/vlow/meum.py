@@ -104,7 +104,8 @@ def _workspaces() -> list:
 def focused() -> Focused | None:
     """The terminal tab that has focus in meum, or None if meum can't say or
     the focused tab is a widget (a browser, say), which takes no paste; then
-    the ordinary app paste applies."""
+    the ordinary app paste applies. A meum without tab.focused also lacks
+    tab.paste (both came in one release), so it gets the app paste too."""
     try:
         result = _call("tab.focused", {}, FOCUS_TIMEOUT_SEC) or {}
         tab = result.get("tab")
@@ -115,16 +116,8 @@ def focused() -> Focused | None:
         ws_id = result.get("workspace")
         ws_name = next((_clean(w.get("name")) for w in _workspaces() if ws_id and w.get("id") == ws_id), "")
         return Focused(str(tab), _clean(result.get("name")) or None, labels, ws_name or None)
-    except MeumError as e:
-        if e.code != "method_not_found":
-            return None
-    except AttributeError:  # a result that isn't an object
+    except (MeumError, AttributeError):  # unreachable, too old, or not an object
         return None
-    # Older meum: the selected workspace's focused tab says the same thing.
-    for ws in _workspaces():
-        if ws.get("selected") and ws.get("focusedTabID"):
-            return Focused(str(ws["focusedTabID"]), workspace=_clean(ws.get("name")) or None)
-    return None
 
 
 def diagnose() -> str:
