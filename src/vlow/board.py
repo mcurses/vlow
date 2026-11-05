@@ -49,6 +49,16 @@ def _common_path() -> str | None:
     return None
 
 
+def _env(exe: str) -> dict:
+    """vinea may be a script whose interpreter sits next to it or in the
+    usual places; a launchd-started vlow has only the system PATH."""
+    env = dict(os.environ)
+    extra = [str(Path(exe).parent), str(Path.home() / ".local/bin"), str(Path.home() / ".bun/bin"),
+             "/opt/homebrew/bin", "/usr/local/bin"]
+    env["PATH"] = os.pathsep.join(dict.fromkeys(env.get("PATH", "").split(os.pathsep) + extra))
+    return env
+
+
 def availability() -> str:
     """"" when the vinea command is there, else why there can be no board."""
     if vinea_bin() is None:
@@ -62,7 +72,7 @@ def _vinea(args: list[str], stdin: str = "") -> str:
         raise RuntimeError("the vinea command is not on PATH: install vinea and set it up, then retry")
     try:
         res = subprocess.run([exe, *args], input=stdin, capture_output=True, text=True,
-                             timeout=VINEA_TIMEOUT_S)
+                             timeout=VINEA_TIMEOUT_S, env=_env(exe))
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"vinea {args[0]} did not answer within {VINEA_TIMEOUT_S} s") from None
     if res.returncode != 0:
