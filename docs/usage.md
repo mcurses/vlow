@@ -103,8 +103,11 @@ workspace and, when meum shows labels on that tab, those labels
 ("→ Shop · reviewer"). A recording started in the wrong tab is caught
 while you speak. This is only shown; the text always goes to the tab itself.
 
-Streaming always pastes into whatever is focused right now, because the text
-arrives while you are still talking.
+Streaming pastes into whatever is focused right now, because the text
+arrives while you are still talking. In meum you can turn on **Stream into
+the start tab** (Settings): live text then keeps going to the tab where you
+started holding the key, even if you switch tabs meanwhile. If that tab
+closes mid-stream, the rest goes where focus is rather than being lost.
 
 vlow never pastes into itself.
 

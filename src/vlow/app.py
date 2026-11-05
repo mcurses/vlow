@@ -184,6 +184,11 @@ class VlowApp(rumps.App):
             _log(f"dropped {n} stale queued recording(s) from a previous run")
 
         self._submit_tap: SubmitTap | None = None  # started in _deferred_setup
+        # meum is asked off the main thread, one question at a time.
+        from concurrent.futures import ThreadPoolExecutor
+        self._meum_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vlow-meum")
+        self._meum_token = None
+        self._stream_tab = None  # Future of the meum tab a stream feeds (opt-in)
         self._hotkey = self._make_detector(self._mode, self._config["hotkey"])
 
         # The first lines say how to dictate in this configuration; the
@@ -935,6 +940,13 @@ class VlowApp(rumps.App):
         self._set_status_icon("recording")
         # Pending transcriptions move out into blobs: the pill is the mic now.
         self._sync_overlay()
+        # Opt-in: in meum, keep feeding the tab the stream started in, even
+        # if focus moves to another tab or app while you speak.
+        self._stream_tab = None
+        if self._overlay is not None:
+            self._overlay.set_target(None)
+        if self._config.get("stream_to_start_tab", False) and meum.is_meum(self._frontmost.target()):
+            self._stream_tab = self._lookup_meum_tab(State.STREAMING)
         self._stream = session_cls(
             on_final=self._on_stream_final,
             on_level=self._on_level,
@@ -984,6 +996,7 @@ class VlowApp(rumps.App):
         on_main_thread(self._after_stream)
 
     def _after_stream(self) -> None:
+        self._stream_tab = None
         self._to_state(State.IDLE, "stream finished")
         self._sync_overlay()
         self._refresh_status_icon()  # a queued batch job may still be running
@@ -1021,8 +1034,27 @@ class VlowApp(rumps.App):
         else:
             chunk = text
             self._pasted_in_session = True
+        tab = None
+        if self._stream_tab is not None:
+            try:
+                tab = self._stream_tab.result(timeout=1.0)
+            except Exception:
+                tab = None
         try:
-            paste_no_restore(chunk)
+            if tab is not None:
+                try:
+                    meum.paste(tab, chunk)
+                    delivered = True
+                except meum.MeumError as e:
+                    # Tab closed or meum gone: paste where focus is rather
+                    # than lose the words; the user sees them arrive there.
+                    _log(f"stream into meum tab {tab} failed ({e}); pasting into the focused app")
+                    self._stream_tab = None
+                    delivered = False
+                if not delivered:
+                    paste_no_restore(chunk)
+            else:
+                paste_no_restore(chunk)
         except Exception as e:
             print(f"live paste error: {e}", flush=True)
         self._last_text = (self._last_text + " " + text).strip() if self._last_text else text
@@ -1057,24 +1089,41 @@ class VlowApp(rumps.App):
         # when the text goes back to where it started; otherwise the pill
         # must not promise a tab.
         if self._config.get("paste_to_origin_app", True) and meum.is_meum(self._target_app):
+            self._target_meum_tab = self._lookup_meum_tab(State.RECORDING)
+
+    def _lookup_meum_tab(self, state: "State"):
+        """Ask meum for its focused tab on a worker thread, so a slow meum
+        never stalls the main thread (the pill, the stop tap). Returns a
+        Future of the tab id or None; the caption is set when meum answers,
+        if the same session still runs."""
+        token = object()
+        self._meum_token = token
+
+        def ask():
             t0 = time.monotonic()
             focused = meum.focused()
             took = time.monotonic() - t0
             if took > 0.25:
                 _log(f"meum took {took:.2f}s to name the focused tab")
-            self._target_meum_tab = focused.tab if focused else None
             if focused is None and not getattr(self, "_meum_unreachable_logged", False):
                 # The caption silently disappears otherwise; say why, once per run.
                 self._meum_unreachable_logged = True
-                _log(f"meum is in front but named no terminal tab (a widget tab, or meum unreachable); meum: {meum.diagnose()}")
+                _log("meum is in front but named no terminal tab (a widget tab, or meum "
+                     f"unreachable); meum: {meum.diagnose()}")
             if focused:
                 who = ", ".join(filter(None, [focused.workspace, *focused.labels]))
                 _log(f"target meum tab: {focused.tab}" + (f" ({who})" if who else ""))
-            # Show where the text goes (workspace and the session's labels),
-            # so a recording started in the wrong tab is caught while it is
-            # spoken. The session name tells the user nothing, so it isn't shown.
-            if self._overlay is not None:
-                self._overlay.set_target(focused.caption() if focused else None)
+
+            # Show where the text goes (workspace and the tab's labels), so a
+            # recording started in the wrong tab is caught while it is spoken.
+            def show():
+                if self._meum_token is token and self._state is state and self._overlay is not None:
+                    self._overlay.set_target(focused.caption() if focused else None)
+
+            on_main_thread(show)
+            return focused.tab if focused else None
+
+        return self._meum_pool.submit(ask)
 
     def _stop_and_transcribe(self, press_return: bool = False) -> None:
         """Hand the recording to the queue and go straight back to idle, so
@@ -1098,6 +1147,11 @@ class VlowApp(rumps.App):
         self._recorder = Recorder()  # the queue owns the old one's buffer now
 
     def _enqueue(self, recorder, target, meum_tab=None, press_return=False) -> None:
+        if meum_tab is not None and hasattr(meum_tab, "result"):
+            try:
+                meum_tab = meum_tab.result(timeout=2.0)  # normally answered long ago
+            except Exception:
+                meum_tab = None
         try:
             audio = recorder.stop()
         except Exception as e:

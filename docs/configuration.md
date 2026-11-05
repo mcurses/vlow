@@ -133,6 +133,7 @@ aai_region = "eu"           # eu | us — where AssemblyAI processes and stores
 aai_keep_remote = false     # true keeps transcripts in your AssemblyAI account
 known_words = ["Kubernetes", "vlow"]    # bias all backends toward these names
 check_updates = true        # daily GitHub Releases check
+stream_to_start_tab = false # meum: a held stream keeps feeding the tab it started in
 board = ""                  # vinea board the running vlow feeds; set by `vlow board connect`
 ```
 

@@ -26,6 +26,7 @@ struct SettingsData: Codable, Equatable {
     var return_focus_after_paste = true
     var hold_to_stream = true
     var tap_to_record = "double"  // double | single
+    var stream_to_start_tab = false
     var backend = "mlx"
     var local_model = "whisper-large-v3"
     var auto_threshold_sec: Double = 60
@@ -325,6 +326,14 @@ private struct SettingsView: View {
                         Text(streamTarget == "unavailable"
                              ? "Whisper can't stream — switch the on-device model to Parakeet, or the backend to auto or AssemblyAI"
                              : "Holding \(hotkeyName) streams \(streamTarget == "on-device" ? "on-device via Parakeet" : "via AssemblyAI"); off means only the \(tapWord.lowercased()) does anything")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if model.data.mode == "ptt" || model.data.hold_to_stream {
+                    Toggle(isOn: $model.data.stream_to_start_tab) {
+                        Text("Stream into the start tab")
+                        Text("In meum, live text keeps going to the tab you started in, even if you switch tabs while you speak. Off: it goes wherever focus is")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

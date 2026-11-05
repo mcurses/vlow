@@ -28,6 +28,7 @@ DEFAULTS: dict = {
     "return_focus_after_paste": True,  # ... and then go back to where the user is now
     "hold_to_stream": True,  # toggle mode: holding the hotkey streams live via AssemblyAI
     "tap_to_record": "double",  # toggle mode: "double" or "single" tap starts and stops
+    "stream_to_start_tab": False,  # meum: a held stream keeps feeding the tab it started in
     "backend": "mlx",
     "local_model": DEFAULT_MODEL,
     "auto_threshold_sec": DEFAULT_AUTO_THRESHOLD_SEC,
@@ -123,7 +124,7 @@ def normalize(data: dict) -> dict:
 
     out["repaste_hotkey"] = validate_hotkey(str(data.get("repaste_hotkey") or ""))
 
-    for key in ("paste_to_origin_app", "return_focus_after_paste", "hold_to_stream"):
+    for key in ("paste_to_origin_app", "return_focus_after_paste", "hold_to_stream", "stream_to_start_tab"):
         out[key] = _bool(data.get(key, DEFAULTS[key]))
 
     backend = str(data.get("backend") or DEFAULTS["backend"]).lower()
