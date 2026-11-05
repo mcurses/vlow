@@ -10,7 +10,7 @@ def test_defaults_normalize():
 
 
 @pytest.mark.parametrize("board, expected", [
-    ("", ""), (None, ""), ("max/mac/vlow", "max/mac/vlow"), ("  a/b/c  ", "a/b/c")])
+    ("", ""), (None, ""), ("me/laptop/vlow", "me/laptop/vlow"), ("  a/b/c  ", "a/b/c")])
 def test_board_valid(board, expected):
     assert settings.normalize({"board": board})["board"] == expected
 

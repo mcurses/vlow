@@ -189,6 +189,7 @@ class VlowApp(rumps.App):
         self._meum_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vlow-meum")
         self._meum_token = None
         self._stream_tab = None  # Future of the meum tab a stream feeds (opt-in)
+        self._stream_lost: list[str] | None = None  # words after that tab closed
         self._hotkey = self._make_detector(self._mode, self._config["hotkey"])
 
         # The first lines say how to dictate in this configuration; the
@@ -1005,7 +1006,10 @@ class VlowApp(rumps.App):
                 pcm = np.frombuffer(session.snapshot_pcm16(), dtype=np.int16)
                 seconds = pcm.size / 16000
                 engine = getattr(self, "_stream_engine", "")
-                if (text or "").strip() or self._pasted_in_session:
+                if self._stream_lost:
+                    history.record("stream", seconds, engine, "on clipboard",
+                                   reason="the meum tab closed mid-stream", chars=len(self._last_text))
+                elif (text or "").strip() or self._pasted_in_session:
                     history.record("stream", seconds, engine, "ok", chars=len(self._last_text))
                 elif pcm.size and _is_silent(pcm.astype(np.float32) / 32768.0):
                     history.record("stream", seconds, engine, "silence")
@@ -1024,10 +1028,14 @@ class VlowApp(rumps.App):
 
     def _after_stream(self) -> None:
         self._stream_tab = None
+        lost, self._stream_lost = self._stream_lost, None
         self._to_state(State.IDLE, "stream finished")
         self._sync_overlay()
         self._refresh_status_icon()  # a queued batch job may still be running
         self._restore_preserved_clipboard()
+        if lost:
+            set_clipboard(" ".join(lost), transient=False)  # meant for the user's own ⌘V
+            _log(f"stream: {len(lost)} final(s) after the meum tab closed left on the clipboard")
 
     def _restore_preserved_clipboard(self) -> None:
         snap = self._preserved_clipboard
@@ -1061,29 +1069,33 @@ class VlowApp(rumps.App):
         else:
             chunk = text
             self._pasted_in_session = True
-        tab = None
-        if self._stream_tab is not None:
-            try:
-                tab = self._stream_tab.result(timeout=1.0)
-            except Exception:
-                tab = None
-        try:
-            if tab is not None:
+        if self._stream_lost is not None:
+            # The start tab is gone: keep the words for the clipboard.
+            self._stream_lost.append(text)
+        else:
+            tab = None
+            if self._stream_tab is not None:
                 try:
-                    meum.paste(tab, chunk)
-                    delivered = True
-                except meum.MeumError as e:
-                    # Tab closed or meum gone: paste where focus is rather
-                    # than lose the words; the user sees them arrive there.
-                    _log(f"stream into meum tab {tab} failed ({e}); pasting into the focused app")
-                    self._stream_tab = None
-                    delivered = False
-                if not delivered:
+                    tab = self._stream_tab.result(timeout=1.0)
+                except Exception:
+                    tab = None
+            try:
+                if tab is None:
                     paste_no_restore(chunk)
-            else:
-                paste_no_restore(chunk)
-        except Exception as e:
-            print(f"live paste error: {e}", flush=True)
+                else:
+                    meum.paste(tab, chunk)
+            except meum.MeumError as e:
+                # Tab closed or meum gone: never feed whatever has focus now
+                # (it may be another agent's prompt). The rest goes on the
+                # clipboard when the stream ends.
+                _log(f"stream into meum tab {tab} failed ({e}); the rest goes to the clipboard")
+                self._stream_lost = [text]
+                on_main_thread(lambda: rumps.notification(
+                    "vlow", "The meum tab is gone",
+                    "The rest of this dictation goes on the clipboard when you let go.",
+                ))
+            except Exception as e:
+                print(f"live paste error: {e}", flush=True)
         self._last_text = (self._last_text + " " + text).strip() if self._last_text else text
 
     def _start_recording(self) -> None:
@@ -1266,22 +1278,25 @@ class VlowApp(rumps.App):
     def _deliver_job(self, job) -> None:
         """Paste one finished job (delivery thread, already in order)."""
         self._last_text = job.text
-        history.record("recording", job.seconds, _engine_word(job.backend), "ok",
-                       chars=len(job.text), sent=job.submit)
-        if job.meum_tab and self._deliver_to_meum(job.text, job.meum_tab, job.submit):
-            return
-        if job.target is None:
-            paste(job.text, job.submit)
-            return
-        return_focus = bool(self._config.get("return_focus_after_paste", True))
-        self._deliver(job.text, job.target, return_focus, job.submit)
+        engine = _engine_word(job.backend)
+        outcome = self._deliver_to_meum(job.text, job.meum_tab, job.submit) if job.meum_tab else None
+        if outcome is None:
+            if job.target is None:
+                paste(job.text, job.submit)
+            else:
+                return_focus = bool(self._config.get("return_focus_after_paste", True))
+                self._deliver(job.text, job.target, return_focus, job.submit)
+            outcome = ("ok", "")
+        result, reason = outcome
+        history.record("recording", job.seconds, engine, result, reason=reason,
+                       chars=len(job.text), sent=job.submit and result == "ok")
 
-    def _deliver_to_meum(self, text: str, tab: str, submit: bool = False) -> bool:
+    def _deliver_to_meum(self, text: str, tab: str, submit: bool = False):
         """Paste into the meum tab the recording started in. If meum can't
         (tab closed, meum quit), leave the text on the clipboard and say so,
-        rather than pasting it into whatever is in front. Returns False only
-        for a meum that has no tab.paste yet: then the ordinary app paste
-        applies."""
+        rather than pasting it into whatever is in front. Returns the outcome
+        for the history, (result, reason), or None for a meum that has no
+        tab.paste yet: then the ordinary app paste applies."""
         try:
             submitted = meum.paste(tab, text, submit)
             note = ""
@@ -1293,11 +1308,13 @@ class VlowApp(rumps.App):
                         "Press Return in the tab yourself, or update meum.",
                     ))
             _log(f"pasted into meum tab {tab}{note}")
-            return True
+            if submit and not submitted:
+                return ("not sent", "pasted, but this meum can't press Return")
+            return ("ok", "")
         except meum.MeumError as e:
             code = e.code
             if code == "method_not_found":
-                return False
+                return None
             _log(f"meum paste into {tab} failed ({e}); text left on the clipboard")
         set_clipboard(text, transient=False)  # meant for the user's own ⌘V
         reason = {
@@ -1307,7 +1324,7 @@ class VlowApp(rumps.App):
         on_main_thread(lambda: rumps.notification(
             "vlow", "Transcription is on the clipboard", f"{reason} Paste it with ⌘V."
         ))
-        return True
+        return ("on clipboard", reason)
 
     def _deliver(self, text: str, target, return_focus: bool, submit: bool = False) -> None:
         try:

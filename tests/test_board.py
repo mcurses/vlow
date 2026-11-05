@@ -148,19 +148,20 @@ def test_assemblyai_singular():
 
 
 def test_render_definition_without_ask_to():
-    d = board.render_definition("max/mac/vlow")
-    assert (d["project"], d["board"]) == ("max/mac", "vlow")
+    d = board.render_definition("me/laptop/vlow")
+    assert (d["project"], d["board"]) == ("me/laptop", "vlow")
     assert all(w["ttl_s"] == 2 * board.FEED_EVERY_S + 60 == 660 for w in d["widgets"])
     assert "ask_to" not in d
     assert "answers" not in [s["id"] for s in d["sections"]]
 
 
-def test_render_definition_with_ask_to():
-    d = board.render_definition("o/p/b", ask_to="someone/somewhere")
-    assert d["ask_to"] == "someone/somewhere"
-    assert d["sections"][-1] == {"id": "answers", "title": "Answers"}
-    # The shipped file is not changed by rendering.
-    assert "answers" not in [s["id"] for s in board.render_definition("o/p/b")["sections"]]
+def test_vinea_env_carries_no_secrets(monkeypatch):
+    monkeypatch.setenv("ASSEMBLYAI_API_KEY", "secret")
+    monkeypatch.setenv("VINEA_URL", "https://example.invalid")
+    env = board._env("/usr/local/bin/vinea")
+    assert "ASSEMBLYAI_API_KEY" not in env
+    assert env["VINEA_URL"] == "https://example.invalid"
+    assert "/usr/local/bin" in env["PATH"].split(":")
 
 
 @pytest.mark.parametrize("bad", ["o/p", "o/p/b/x", "o//b", "/p/b", ""])

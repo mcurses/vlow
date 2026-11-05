@@ -181,13 +181,13 @@ def run_app() -> None:
     app.run()
 
 
-def _board(action: str | None, board_id: str | None, ask_to: str | None = None) -> int:
+def _board(action: str | None, board_id: str | None) -> int:
     from . import board
     from . import settings as settings_mod
 
     try:
         if action == "connect":
-            for line in board.connect(board_id, ask_to):
+            for line in board.connect(board_id):
                 print(line)
             return 0
         if action == "disconnect":
@@ -252,9 +252,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     bd.add_argument("action", nargs="?", choices=("connect", "disconnect", "feed"))
     bd.add_argument("--board", metavar="ID", help="<owner>/<project>/<board> (default: <you>/mac/vlow)")
-    bd.add_argument("--ask-to", metavar="ADDRESS",
-                    help="connect: where questions typed on the board go, e.g. role:you/vlow/maintainer "
-                    "(see vinea guide)")
 
     lg = sub.add_parser("logs", help="follow vlow's log (Ctrl-C to stop)")
     lg.add_argument(
@@ -317,7 +314,7 @@ def main() -> None:
         print(_json.dumps(board.collect(), indent=2, ensure_ascii=False))
         sys.exit(0)
     if args.command == "board":
-        sys.exit(_board(args.action, args.board, args.ask_to))
+        sys.exit(_board(args.action, args.board))
     if args.command == "uninstall":
         from . import uninstall
 

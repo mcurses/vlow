@@ -28,9 +28,8 @@ VINEA_TIMEOUT_S = 60
 
 
 def default_board_id() -> str:
-    """<user>/mac/vlow: a board of this Mac, not of a repo, in the machine
-    project other tools' boards for this Mac use. With several Macs, give
-    each its own: `vlow board connect --board <user>/<machine>/vlow`."""
+    """<user>/mac/vlow: a board of this Mac, not of a repo. With several
+    Macs, give each its own: `vlow board connect --board <user>/<machine>/vlow`."""
     return f"{getpass.getuser()}/mac/vlow"
 
 
@@ -53,7 +52,11 @@ def _common_path() -> str | None:
 def _env(exe: str) -> dict:
     """vinea may be a script whose interpreter sits next to it or in the
     usual places; a launchd-started vlow has only the system PATH."""
-    env = dict(os.environ)
+    # Only what a program needs to run, never vlow's own secrets (the
+    # AssemblyAI key lives in this process's environment).
+    env = {k: v for k, v in os.environ.items()
+           if k in ("HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "PATH") or k.startswith("LC_")
+           or k.startswith("VINEA_")}
     extra = [str(Path(exe).parent), str(Path.home() / ".local/bin"), str(Path.home() / ".bun/bin"),
              "/opt/homebrew/bin", "/usr/local/bin"]
     env["PATH"] = os.pathsep.join(dict.fromkeys(env.get("PATH", "").split(os.pathsep) + extra))
@@ -89,26 +92,21 @@ def _split(board_id: str) -> tuple[str, str]:
     return "/".join(parts[:2]), parts[2]
 
 
-def render_definition(board_id: str, ask_to: str | None = None) -> dict:
+def render_definition(board_id: str) -> dict:
     """The shipped definition for this board, every widget's ttl twice the
     feed interval plus a minute: grey on the board means the feed stopped."""
     d = json.loads(DEFINITION.read_text())
     d["project"], d["board"] = _split(board_id)
     for w in d["widgets"]:
         w["ttl_s"] = 2 * FEED_EVERY_S + 60
-    if ask_to:
-        # Questions typed on the board go to this address, answered on the
-        # board's Answers tab. Given at connect time, never shipped.
-        d["ask_to"] = ask_to
-        d["sections"].append({"id": "answers", "title": "Answers"})
     return d
 
 
-def connect(board_id: str | None = None, ask_to: str | None = None) -> list[str]:
+def connect(board_id: str | None = None) -> list[str]:
     from . import settings as settings_mod
 
     board_id = board_id or default_board_id()
-    d = render_definition(board_id, ask_to)
+    d = render_definition(board_id)
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         json.dump(d, f, indent=2)
         path = f.name
@@ -187,7 +185,8 @@ def collect(live: dict | None = None) -> dict:
     }
 
 
-_RESULT_STATE = {"ok": "ok", "failed": "bad", "no speech": "warn", "silence": "warn"}
+_RESULT_STATE = {"ok": "ok", "failed": "bad", "no speech": "warn", "silence": "warn",
+                 "on clipboard": "warn", "not sent": "warn"}
 
 
 def widgets(data: dict) -> dict[str, tuple[str, dict]]:
