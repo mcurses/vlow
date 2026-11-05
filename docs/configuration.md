@@ -133,6 +133,7 @@ aai_region = "eu"           # eu | us — where AssemblyAI processes and stores
 aai_keep_remote = false     # true keeps transcripts in your AssemblyAI account
 known_words = ["Kubernetes", "vlow"]    # bias all backends toward these names
 check_updates = true        # daily GitHub Releases check
+board = ""                  # vinea board the running vlow feeds; set by `vlow board connect`
 ```
 
 "Start at login" is not in this file — the LaunchAgent on disk is its single

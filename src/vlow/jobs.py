@@ -46,6 +46,8 @@ class Job:
     audio_path: Path | None = None  # pending/ copy, deleted once delivered
     recording_path: Path | None = None  # rolling copy; gets the transcript
     submit: bool = False  # press Return after pasting (the Option+Return stop)
+    backend: str = ""  # "mlx" | "assemblyai", as routed
+    seconds: float = 0.0  # length of the recording
     text: str = ""
     error: str = ""
     done: bool = False  # transcription finished (successfully or not)
@@ -118,6 +120,8 @@ class TranscriptionQueue:
             backend = resolve_backend(audio)
         except Exception as e:  # bad config — let the run surface it
             self._log(f"backend resolution failed: {e}")
+        job.backend = backend
+        job.seconds = audio.size / 16000
         pool = self._cloud if backend == "assemblyai" else self._local
         self._log(
             f"queued {job.id} ({audio.size / 16000:.1f}s → {backend}, depth {depth})"

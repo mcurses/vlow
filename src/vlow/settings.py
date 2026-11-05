@@ -37,6 +37,7 @@ DEFAULTS: dict = {
     "aai_keep_remote": False,
     "known_words": ["vlow"],
     "check_updates": True,
+    "board": "",  # vinea board fed by the running vlow; empty = none
 }
 
 _HEADER = """\
@@ -95,6 +96,10 @@ def current() -> dict:
     out["fn_key_action"] = fn_key_action()
     out["recordings_dir"] = str(RECORDINGS_DIR)
     out["recordings_kept"] = KEEP
+    from .board import availability, default_board_id
+
+    out["board_unavailable"] = availability()
+    out["board_default"] = default_board_id()
     return out
 
 
@@ -156,7 +161,20 @@ def normalize(data: dict) -> dict:
     out["known_words"] = words
 
     out["check_updates"] = _bool(data.get("check_updates", DEFAULTS["check_updates"]))
+    board = str(data.get("board") or "").strip()
+    if board and (board.count("/") != 2 or not all(board.split("/"))):
+        raise ValueError(f"board must be <owner>/<project>/<board>, got {board!r}")
+    out["board"] = board
     return out
+
+
+def set_value(key: str, value) -> None:
+    """Change one setting in config.toml, keeping the others."""
+    data = current()
+    data[key] = value
+    new = normalize(data)
+    save(new)
+    apply_env(new)
 
 
 def _bool(raw) -> bool:

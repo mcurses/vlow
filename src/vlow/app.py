@@ -21,7 +21,7 @@ from Foundation import NSOperationQueue
 
 from .audio import Recorder, default_input_name, list_input_devices, refresh_devices
 from . import settings as settings_mod
-from . import cli_link, describe, local_models, login_item, updater
+from . import cli_link, describe, history, local_models, login_item, updater
 from .jobs import TranscriptionQueue
 from .config import load as load_config
 from .diag import Watchdog, install_termination_hook
@@ -66,6 +66,10 @@ from .transcribe import backend_name, transcribe, warmup
 # A denied microphone delivers exact digital zeros; a quiet room still
 # measures around 1e-3. Anything below this is no signal at all.
 SILENCE_PEAK = 1e-4
+
+
+def _engine_word(backend: str) -> str:
+    return "assemblyai" if backend == "assemblyai" else "on-device" if backend == "mlx" else backend
 
 
 def _is_silent(audio) -> bool:
@@ -317,6 +321,24 @@ class VlowApp(rumps.App):
         uninstall.stop_running()
         rumps.quit_application()
 
+    def _connect_board(self, board_id: str) -> None:
+        """Settings → "Show a board in vinea" turned on: apply the board's
+        definition and feed it once; on failure turn the switch back off."""
+        from . import board
+
+        try:
+            for line in board.connect(board_id):
+                _log(f"board: {line}")
+        except Exception as e:
+            msg = str(e)
+            _log(f"board connect failed: {msg}")
+            try:
+                settings_mod.set_value("board", "")
+            except Exception:
+                pass
+            on_main_thread(lambda: update_settings(settings_mod.current()))
+            on_main_thread(lambda: alert("vinea board", f"vlow couldn't set up its board: {msg}"))
+
     def _install_cli(self) -> None:
         """Settings → "The `vlow` command". force=True because pressing the
         button is the explicit consent that startup linking does not have."""
@@ -534,6 +556,8 @@ class VlowApp(rumps.App):
                 _log(f"hotkey monitor restarted ({type(self._hotkey).__name__}, {new['hotkey']})")
             except Exception as e:
                 _log(f"hotkey restart failed: {e}")
+        if "board" in changed and new["board"]:
+            threading.Thread(target=self._connect_board, args=(new["board"],), daemon=True).start()
         if "repaste_hotkey" in changed:
             try:
                 self._replay.set_hotkey(new["repaste_hotkey"])
@@ -693,6 +717,43 @@ class VlowApp(rumps.App):
         threading.Thread(target=self._refresh_cli_link, daemon=True).start()
         threading.Thread(target=self._auto_update_loop, daemon=True).start()
         threading.Thread(target=self._watch_accessibility, args=(trusted,), daemon=True).start()
+        self._board_kick = threading.Event()
+        history.on_record = self._board_kick.set
+        threading.Thread(target=self._board_loop, daemon=True).start()
+        self._board_kick.set()  # show this start on the board at once
+
+    def _board_live(self) -> dict:
+        try:
+            trusted = bool(AXIsProcessTrusted())
+        except Exception:
+            trusted = None
+        return {"running": True, "pid": os.getpid(), "state": self._state.value,
+                "queued": self._queue.depth(), "accessibility": trusted}
+
+    def _board_loop(self) -> None:
+        """Feed the vinea board, if one is connected: every few minutes, and
+        a few seconds after each dictation. Runs only `vinea`; a failure is
+        logged once until the feed works again."""
+        from . import board
+
+        last_error = ""
+        while True:
+            kicked = self._board_kick.wait(board.FEED_EVERY_S)
+            if kicked:
+                time.sleep(3)  # let a burst of dictations settle
+                self._board_kick.clear()
+            try:
+                board_id = settings_mod.current().get("board", "")
+                if not board_id:
+                    continue
+                board.feed(board_id, self._board_live())
+                if last_error:
+                    _log(f"board feed works again ({board_id})")
+                last_error = ""
+            except Exception as e:
+                if str(e) != last_error:
+                    _log(f"board feed failed: {e}")
+                last_error = str(e)
 
     def _watch_accessibility(self, trusted: bool) -> None:
         """The launch check only covers launch. Losing the grant later (it
@@ -863,6 +924,7 @@ class VlowApp(rumps.App):
         if engine is None:
             return
         session_cls, label = engine
+        self._stream_engine = label
         _log(f"streaming via {label}")
         self._to_state(State.STREAMING, "hold start")
         self._pasted_in_session = False
@@ -901,15 +963,20 @@ class VlowApp(rumps.App):
             if session is not None:
                 text = session.stop()  # late finals fire via on_final during this
                 save_transcript(getattr(session, "recording_path", None), text)
-                if not (text or "").strip() and not self._pasted_in_session:
-                    pcm = np.frombuffer(session.snapshot_pcm16(), dtype=np.int16)
-                    if pcm.size and _is_silent(pcm.astype(np.float32) / 32768.0):
-                        _notify_silent()
-                    elif pcm.size >= 16000:  # under a second is a slipped key, not a dictation
-                        rumps.notification(
-                            "vlow heard no speech", "Nothing was pasted.",
-                            "The audio is saved: menubar → Reveal Last Recording.",
-                        )
+                pcm = np.frombuffer(session.snapshot_pcm16(), dtype=np.int16)
+                seconds = pcm.size / 16000
+                engine = getattr(self, "_stream_engine", "")
+                if (text or "").strip() or self._pasted_in_session:
+                    history.record("stream", seconds, engine, "ok", chars=len(self._last_text))
+                elif pcm.size and _is_silent(pcm.astype(np.float32) / 32768.0):
+                    history.record("stream", seconds, engine, "silence")
+                    _notify_silent()
+                elif pcm.size >= 16000:  # under a second is a slipped key, not a dictation
+                    history.record("stream", seconds, engine, "no speech")
+                    rumps.notification(
+                        "vlow heard no speech", "Nothing was pasted.",
+                        "The audio is saved: menubar → Reveal Last Recording.",
+                    )
         except Exception as e:
             print(f"stream stop error: {e}", flush=True)
         finally:
@@ -1038,6 +1105,12 @@ class VlowApp(rumps.App):
             _log(f"nothing captured ({audio.size / 16000:.1f}s, silent) — not queueing")
             on_main_thread(lambda: (self._sync_overlay(), self._refresh_status_icon()))
             if audio.size:
+                try:
+                    from .transcribe import resolve_backend
+                    engine = _engine_word(resolve_backend(audio))
+                except Exception:
+                    engine = ""
+                history.record("recording", audio.size / 16000, engine, "silence")
                 _notify_silent()
             return
         if not self._config.get("paste_to_origin_app", True):
@@ -1047,6 +1120,8 @@ class VlowApp(rumps.App):
     def _on_job_empty(self, job) -> None:
         """A transcription failed or came back empty: say so, rather than let
         its blob dissolve with nothing pasted."""
+        history.record("recording", job.seconds, _engine_word(job.backend),
+                       "failed" if job.error else "no speech", reason=job.error)
         if job.error:
             reason = job.error.splitlines()[0][:160] if job.error.strip() else "unknown error"
             rumps.notification(
@@ -1106,6 +1181,8 @@ class VlowApp(rumps.App):
     def _deliver_job(self, job) -> None:
         """Paste one finished job (delivery thread, already in order)."""
         self._last_text = job.text
+        history.record("recording", job.seconds, _engine_word(job.backend), "ok",
+                       chars=len(job.text), sent=job.submit)
         if job.meum_tab and self._deliver_to_meum(job.text, job.meum_tab, job.submit):
             return
         if job.target is None:

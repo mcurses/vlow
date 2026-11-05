@@ -8,6 +8,7 @@
     vlow status|logs        is it running, and what has it been saying
     vlow install-cli        put `vlow` on your PATH (~/.local/bin)
     vlow uninstall          remove vlow from this Mac
+    vlow board …            show vlow's state on a vinea board
 
 The service commands used to be a separate shell script also called vlow,
 which shadowed this one on PATH — see service.py.
@@ -180,6 +181,38 @@ def run_app() -> None:
     app.run()
 
 
+def _board(action: str | None, board_id: str | None, ask_to: str | None = None) -> int:
+    from . import board
+    from . import settings as settings_mod
+
+    try:
+        if action == "connect":
+            for line in board.connect(board_id, ask_to):
+                print(line)
+            return 0
+        if action == "disconnect":
+            print(board.disconnect())
+            return 0
+        current = board_id or settings_mod.current().get("board", "")
+        if action == "feed":
+            if not current:
+                print("vlow: no board connected; run 'vlow board connect' first", file=sys.stderr)
+                return 1
+            print(f"fed {', '.join(board.feed(current))} to {current}")
+            return 0
+    except RuntimeError as e:
+        print(f"vlow: {e}", file=sys.stderr)
+        return 1
+    if current:
+        print(f"connected: {current}, fed by the running vlow every {board.FEED_EVERY_S // 60} minutes")
+        print(f"open it: {board.link(current)}")
+    else:
+        why = board.availability()
+        print("not connected: 'vlow board connect' shows vlow on a vinea board "
+              f"({board.default_board_id()})" + (f". {why}" if why else ""))
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="vlow",
@@ -203,9 +236,23 @@ def _parser() -> argparse.ArgumentParser:
         ("start", "start vlow in the background (needs Start at login)"),
         ("stop", "stop the background vlow until the next start or login"),
         ("restart", "restart the background vlow, picking up new code"),
-        ("status", "whether vlow is running, plus the last log lines"),
     ):
         sub.add_parser(name, help=blurb)
+    stp = sub.add_parser("status", help="whether vlow is running, plus the last log lines")
+    stp.add_argument(
+        "--json", action="store_true",
+        help="setup, recent dictations (lengths and outcomes, no text) and usage, as JSON",
+    )
+
+    bd = sub.add_parser(
+        "board", help="show vlow's state on a board in vinea (connect | disconnect | feed)",
+        description="Without an action: whether a board is connected. The running vlow feeds "
+        "a connected board every 5 minutes and after each dictation; no dictated text is sent.",
+    )
+    bd.add_argument("action", nargs="?", choices=("connect", "disconnect", "feed"))
+    bd.add_argument("--board", metavar="ID", help="<owner>/<project>/<board> (default: <you>/mac/vlow)")
+    bd.add_argument("--ask-to", metavar="ADDRESS",
+                    help="connect: where questions typed on the board go (see vinea guide)")
 
     lg = sub.add_parser("logs", help="follow vlow's log (Ctrl-C to stop)")
     lg.add_argument(
@@ -260,6 +307,15 @@ def main() -> None:
 
     # Service commands talk to launchd and print a report; they want neither
     # the startup banner nor a config load, and `logs` execs into tail.
+    if args.command == "status" and args.json:
+        import json as _json
+
+        from . import board
+
+        print(_json.dumps(board.collect(), indent=2, ensure_ascii=False))
+        sys.exit(0)
+    if args.command == "board":
+        sys.exit(_board(args.action, args.board, args.ask_to))
     if args.command == "uninstall":
         from . import uninstall
 

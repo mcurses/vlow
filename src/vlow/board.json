@@ -1,0 +1,74 @@
+{
+  "board": "vlow",
+  "title": "vlow",
+  "description": "Dictation on this Mac: how it is set up, the last dictations, what failed and why, and how much went to AssemblyAI. Lengths, engines and outcomes only, never the dictated text. Fed by the running vlow every few minutes and after each dictation.",
+  "question": "Is dictation on this Mac working, and did anything you said not get pasted?",
+  "sections": [
+    {
+      "id": "now",
+      "title": "Now"
+    }
+  ],
+  "widgets": [
+    {
+      "key": "summary",
+      "type": "Summary",
+      "section": "now",
+      "order": 0,
+      "size": "full",
+      "emphasis": "hero",
+      "why": "Is vlow ready, and did anything fail this week?",
+      "source": "vlow status --json"
+    },
+    {
+      "key": "trouble",
+      "type": "Status",
+      "title": "Didn't paste, 7 days",
+      "section": "now",
+      "order": 1,
+      "size": "full",
+      "why": "Which dictations ended up nowhere, and why?",
+      "source": "vlow status --json"
+    },
+    {
+      "key": "setup",
+      "type": "Status",
+      "title": "Set up",
+      "section": "now",
+      "order": 4,
+      "size": "full",
+      "why": "How do you dictate right now, and can holding the key stream?",
+      "source": "vlow status --json"
+    },
+    {
+      "key": "activity",
+      "type": "Metric",
+      "section": "now",
+      "order": 2,
+      "size": "m",
+      "emphasis": "quiet",
+      "why": "How much do you dictate?",
+      "source": "vlow status --json"
+    },
+    {
+      "key": "aai",
+      "type": "Metric",
+      "section": "now",
+      "order": 3,
+      "size": "m",
+      "emphasis": "quiet",
+      "why": "How much audio went to AssemblyAI this month?",
+      "source": "vlow status --json"
+    },
+    {
+      "key": "recent",
+      "type": "Table",
+      "title": "Last dictations",
+      "section": "now",
+      "order": 5,
+      "size": "full",
+      "why": "What happened to each of your recent dictations?",
+      "source": "vlow status --json"
+    }
+  ]
+}

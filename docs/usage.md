@@ -230,6 +230,29 @@ open -R "$(ls -d "$HOME/Library/Application Support/vlow/recordings/"*.wav | tai
 vlow transcribe "$HOME/Library/Application Support/vlow/recordings/<date>_<time>.wav"
 ```
 
+## A board in vinea
+
+If you use vinea for dashboards, vlow can
+show its state there: whether it is ready, how you dictate right now,
+the last dictations with their length, engine and outcome, what didn't get
+pasted and why, and how many minutes went to AssemblyAI this month. Only
+lengths, engines and outcomes are sent, never what you said.
+
+Turn on **Settings → On this Mac → Show a board in vinea**, or:
+
+```bash
+vlow board connect          # create the board (<you>/mac/vlow) and fill it
+vlow board                  # is one connected, and its link
+vlow board disconnect       # stop feeding it; the board stays in vinea
+vlow status --json          # the same data, for scripts
+```
+
+The running vlow feeds the board every five minutes and a few seconds after
+each dictation. Its cards turn grey when vlow stops feeding them (vlow quit,
+or the Mac asleep). vlow only runs the `vinea` command; vinea's address and
+login stay in vinea's own settings. Each dictation's outcome is kept in
+`~/Library/Application Support/vlow/history.jsonl` for about two months.
+
 ## Uninstall
 
 **Settings → On this Mac → Uninstall…**, or from a terminal:

@@ -20,6 +20,7 @@ _DEFAULTS = {
     "known_words": [],  # bias all backends toward these names/terms
     "aai_region": "eu",  # where AssemblyAI processes and stores: "eu" or "us"
     "aai_keep_remote": False,  # False: delete each transcript at AssemblyAI once read
+    "board": "",  # the vinea board vlow feeds (vlow board connect); empty = none
 }
 
 # Per region: the pre-recorded API and the streaming host. EU keeps audio and

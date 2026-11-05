@@ -45,6 +45,9 @@ struct SettingsData: Codable, Equatable {
     var fn_key_action = ""  // what macOS itself does on a Globe press; "" = nothing
     var recordings_dir = ""
     var recordings_kept = 3
+    var board = ""  // the vinea board the running vlow feeds; "" = none
+    var board_unavailable = ""  // why there can be no board, "" when there can
+    var board_default = ""
     var local_models: [LocalModelInfo] = []  // read-only, from local_models.py
 }
 
@@ -599,6 +602,27 @@ private struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
+                Toggle(isOn: Binding(get: { !model.data.board.isEmpty },
+                                     set: { model.data.board = $0 ? model.data.board_default : "" })) {
+                    Text("Show a board in vinea")
+                    if !model.data.board_unavailable.isEmpty && model.data.board.isEmpty {
+                        Text(model.data.board_unavailable)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if model.data.board.isEmpty {
+                        Text("Setup, the last dictations and what failed, on the board \(model.data.board_default). Lengths and outcomes only, never your text")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        HStack(spacing: 4) {
+                            Text("\(model.data.board), updated every 5 minutes and after each dictation.")
+                            Link("Open", destination: URL(string: "vinea://board/\(model.data.board)")!)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(!model.data.board_unavailable.isEmpty && model.data.board.isEmpty)
                 LabeledContent {
                     Button("Uninstall…") { model.onAction?("uninstall") }
                 } label: {
