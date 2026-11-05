@@ -19,13 +19,17 @@ KEEP_DAYS = 62
 _lock = threading.Lock()
 _writes = 0
 on_record = None  # the running app's hook: feed the board after a dictation
+enabled = False  # the running app turns this on while a board is connected
 
 
 def record(kind: str, seconds: float, engine: str, result: str,
            reason: str = "", chars: int = 0, sent: bool = False) -> None:
     """kind: "recording" | "stream". engine: "on-device" | "assemblyai".
-    result: "ok" | "failed" | "no speech" | "silence". Never raises."""
+    result: "ok" | "failed" | "no speech" | "silence". Never raises.
+    Records nothing unless `enabled`: the history exists for the board."""
     global _writes
+    if not enabled:
+        return
     entry = {
         "t": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "kind": kind,

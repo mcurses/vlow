@@ -588,6 +588,7 @@ class VlowApp(rumps.App):
                 _log(f"hotkey monitor restarted ({type(self._hotkey).__name__}, {new['hotkey']})")
             except Exception as e:
                 _log(f"hotkey restart failed: {e}")
+        history.enabled = bool(new.get("board"))
         if "board" in changed and new["board"]:
             threading.Thread(target=self._connect_board, args=(new["board"],), daemon=True).start()
         if "repaste_hotkey" in changed:
@@ -765,6 +766,7 @@ class VlowApp(rumps.App):
         threading.Thread(target=self._refresh_cli_link, daemon=True).start()
         threading.Thread(target=self._auto_update_loop, daemon=True).start()
         threading.Thread(target=self._watch_accessibility, args=(trusted,), daemon=True).start()
+        history.enabled = bool(settings_mod.current().get("board"))
         self._board_kick = threading.Event()
         history.on_record = self._board_kick.set
         threading.Thread(target=self._board_loop, daemon=True).start()
@@ -792,6 +794,7 @@ class VlowApp(rumps.App):
                 self._board_kick.clear()
             try:
                 board_id = settings_mod.current().get("board", "")
+                history.enabled = bool(board_id)
                 if not board_id:
                     continue
                 board.feed(board_id, self._board_live())

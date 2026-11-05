@@ -261,8 +261,11 @@ vlow status --json          # the same data, for scripts
 The running vlow feeds the board every five minutes and a few seconds after
 each dictation. Its cards turn grey when vlow stops feeding them (vlow quit,
 or the Mac asleep). vlow only runs the `vinea` command; vinea's address and
-login stay in vinea's own settings. Each dictation's outcome is kept in
-`~/Library/Application Support/vlow/history.jsonl` for about two months.
+login stay in vinea's own settings. While a board is connected, each
+dictation's outcome is kept in
+`~/Library/Application Support/vlow/history.jsonl` for about two months;
+without a board nothing is recorded. With several Macs, give each its own
+board: `vlow board connect --board <you>/<machine>/vlow`.
 
 ## Uninstall
 

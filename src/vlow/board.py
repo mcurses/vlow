@@ -57,9 +57,14 @@ def _env(exe: str) -> dict:
     env = {k: v for k, v in os.environ.items()
            if k in ("HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "PATH") or k.startswith("LC_")
            or k.startswith("VINEA_")}
-    extra = [str(Path(exe).parent), str(Path.home() / ".local/bin"), str(Path.home() / ".bun/bin"),
-             "/opt/homebrew/bin", "/usr/local/bin"]
-    env["PATH"] = os.pathsep.join(dict.fromkeys(env.get("PATH", "").split(os.pathsep) + extra))
+    from .cli_link import shell_path
+
+    # The user's login shell knows where vinea's runtime lives; the folder
+    # vinea itself is in and the usual install places are the fallback for
+    # when that shell can't be asked (it can be slow under launchd).
+    extra = [str(Path(exe).parent), str(Path.home() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+    parts = shell_path().split(os.pathsep) + env.get("PATH", "").split(os.pathsep) + extra
+    env["PATH"] = os.pathsep.join(dict.fromkeys(p for p in parts if p))
     return env
 
 
@@ -293,8 +298,15 @@ def _count(n: int, word: str) -> str:
 
 
 def feed(board_id: str, live: dict | None = None) -> list[str]:
-    out = []
+    """Push every widget; one that vinea rejects doesn't keep the others
+    from updating. Raises after the loop if any failed, naming them."""
+    out, failed = [], []
     for key, (component, props) in widgets(collect(live)).items():
-        _vinea(["push", board_id, key, "--type", component], stdin=json.dumps(props))
-        out.append(key)
+        try:
+            _vinea(["push", board_id, key, "--type", component], stdin=json.dumps(props))
+            out.append(key)
+        except RuntimeError as e:
+            failed.append(f"{key} ({e})")
+    if failed:
+        raise RuntimeError(f"pushed {len(out)}, rejected: {'; '.join(failed)}")
     return out

@@ -6,6 +6,11 @@ import pytest
 from vlow import history
 
 
+@pytest.fixture(autouse=True)
+def _enabled(monkeypatch):
+    monkeypatch.setattr(history, "enabled", True)
+
+
 @pytest.fixture
 def hist(tmp_path, monkeypatch):
     path = tmp_path / "vlow" / "history.jsonl"
@@ -120,3 +125,11 @@ def test_first_record_triggers_trim(hist):
     hist.write_text(_line(now - timedelta(days=history.KEEP_DAYS + 1), kind="old") + "\n")
     history.record("stream", 1, "assemblyai", "ok")
     assert [e["kind"] for e in history.read()] == ["stream"]
+
+
+def test_records_nothing_without_a_board(tmp_path, monkeypatch):
+    from vlow import history
+    monkeypatch.setattr(history, "PATH", tmp_path / "h.jsonl")
+    monkeypatch.setattr(history, "enabled", False)
+    history.record("recording", 1.0, "on-device", "ok")
+    assert not (tmp_path / "h.jsonl").exists()
