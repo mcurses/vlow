@@ -39,6 +39,8 @@ def resolve_backend(audio: np.ndarray) -> str:
     if name != "auto":
         return name
     duration = audio.size / SAMPLE_RATE
+    if not os.environ.get("ASSEMBLYAI_API_KEY"):
+        return "mlx"  # no key yet: long recordings stay on this Mac too
     return "assemblyai" if duration > auto_threshold_sec() else "mlx"
 
 
@@ -56,9 +58,11 @@ def _module(name: str):
 def warmup() -> None:
     name = backend_name()
     if name == "auto":
-        # Both paths must be ready: mlx loads weights, aai verifies the key.
+        # The on-device side must be ready; the cloud side only once a key
+        # is set (without one, auto keeps everything on this Mac).
         _module("mlx").warmup()
-        _module("assemblyai").warmup()
+        if os.environ.get("ASSEMBLYAI_API_KEY"):
+            _module("assemblyai").warmup()
     else:
         _module(name).warmup()
 

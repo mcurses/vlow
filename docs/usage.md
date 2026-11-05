@@ -29,6 +29,11 @@ button to that page.
 If you never want the hold gesture, turn off **Hold to stream live** — the
 hotkey then only reacts to taps.
 
+**Escape** while recording or streaming throws the dictation away, like
+menubar → Discard Recording; that Escape doesn't reach the app either. If a
+paste lands nowhere, **Copy Last Transcript** in the menu puts the text on
+the clipboard.
+
 The two Returns of the send gesture never reach the app you dictate into;
 vlow catches them, but only while a recording runs. If the text can't go
 where it belongs (the app wouldn't come forward, the meum tab is closed),

@@ -22,7 +22,7 @@ def _build_config():
     key = os.environ.get("ASSEMBLYAI_API_KEY")
     if not key:
         raise RuntimeError(
-            "Set ASSEMBLYAI_API_KEY in env to use the assemblyai backend."
+            "No AssemblyAI API key: add yours in Settings → AssemblyAI."
         )
     aai.settings.api_key = key
     aai.settings.base_url = AAI_REGIONS[aai_region()][0]

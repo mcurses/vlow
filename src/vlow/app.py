@@ -206,6 +206,7 @@ class VlowApp(rumps.App):
         self._stop_item = rumps.MenuItem("Stop & Transcribe", callback=self._menu_stop)
         self._discard_item = rumps.MenuItem("Discard Recording", callback=self._menu_discard)
         self._replay_item = rumps.MenuItem("Re-paste Last", callback=self._menu_replay)
+        self._copy_item = rumps.MenuItem("Copy Last Transcript", callback=self._menu_copy_last)
         self._reveal_item = rumps.MenuItem("Reveal Last Recording", callback=self._menu_reveal)
         self._settings_item = rumps.MenuItem("Settings…", callback=self._menu_settings, key=",")
         self._update_item = rumps.MenuItem("Check for Updates…", callback=self._menu_check_updates)
@@ -222,6 +223,7 @@ class VlowApp(rumps.App):
             self._stop_item,
             self._discard_item,
             self._replay_item,
+            self._copy_item,
             self._reveal_item,
             None,
             self._settings_item,
@@ -246,11 +248,30 @@ class VlowApp(rumps.App):
         self._submit_item._menuitem.setHidden_(len(lines) < 2)
         self._backend_item.title = describe.backend_label()
 
+    def _rearm_hold_if_changed(self) -> None:
+        if self._mode == "ptt":
+            return
+        can = bool(self._config.get("hold_to_stream", True)) and (
+            describe.streaming_route() in ("on-device", "assemblyai"))
+        if can == getattr(self, "_hold_armed", can):
+            return
+        try:
+            self._hotkey.stop()
+            self._hotkey = self._make_detector(self._mode, self._config["hotkey"])
+            self._hotkey.start()
+            _log(f"hold gesture {'armed' if can else 'off'}: streaming is {describe.streaming_route()}")
+        except Exception as e:
+            _log(f"hotkey re-arm failed: {e}")
+
     def _make_detector(self, mode: str, hotkey: str):
         if mode == "ptt":
             return HoldDetector(self._start_stream, self._stop_stream, hotkey=hotkey)
         # toggle — tap(s) = batch, hold = streaming (unless holding is off)
-        hold = bool(self._config.get("hold_to_stream", True))
+        # Only arm the hold when holding can stream: otherwise a slow tap
+        # would run into a refusal and the double-tap would be lost.
+        hold = bool(self._config.get("hold_to_stream", True)) and (
+            describe.streaming_route() in ("on-device", "assemblyai"))
+        self._hold_armed = hold
         return TapHoldDetector(
             on_tap=self._on_double_tap,
             on_hold_start=self._start_stream if hold else None,
@@ -554,7 +575,8 @@ class VlowApp(rumps.App):
         changed = {k for k in new if new[k] != before.get(k)}
         _log(f"settings saved ({', '.join(sorted(changed)) or 'no change'})")
 
-        if changed & {"hotkey", "mode", "hold_to_stream", "tap_to_record"}:
+        if changed & {"hotkey", "mode", "hold_to_stream", "tap_to_record",
+                      "backend", "local_model", "assemblyai_api_key"}:
             try:
                 self._hotkey.stop()
             except Exception as e:
@@ -652,6 +674,21 @@ class VlowApp(rumps.App):
         if self._last_text:
             paste(self._last_text)
 
+    def _menu_copy_last(self, _) -> None:
+        """Put the last transcript on the clipboard as an ordinary entry, for
+        when a paste landed nowhere (vlow restores the clipboard after it)."""
+        text = self._last_text
+        if not text:
+            from .recordings import latest
+            path = latest()
+            txt = path.with_suffix(".txt") if path is not None else None
+            text = txt.read_text(encoding="utf-8").strip() if txt is not None and txt.exists() else ""
+        if not text:
+            rumps.notification("vlow", "", "No transcript yet.")
+            return
+        set_clipboard(text, transient=False)
+        rumps.notification("vlow", "Last transcript copied", "Paste it with ⌘V.")
+
     def _menu_reveal(self, _) -> None:
         if not reveal_in_finder():
             rumps.notification(
@@ -685,7 +722,8 @@ class VlowApp(rumps.App):
         except Exception as e:
             _log(f"hotkey start failed: {e}")
         try:
-            self._submit_tap = SubmitTap(self._on_submit, on_key=self._submit_key_seen)
+            self._submit_tap = SubmitTap(self._on_submit, on_key=self._submit_key_seen,
+                                         on_escape=self._on_escape)
             self._submit_tap.start()
             _log("submit gesture ready (Option+Return twice while recording)")
         except Exception as e:
@@ -818,7 +856,8 @@ class VlowApp(rumps.App):
         # Option+Return+Return only means "send" while a recording runs; the
         # tap that swallows those keys is off the rest of the time.
         if self._submit_tap is not None:
-            self._submit_tap.enable(new is State.RECORDING)
+            self._submit_tap.enable(new in (State.RECORDING, State.STREAMING),
+                                    returns=new is State.RECORDING)
 
     def _submit_key_seen(self) -> None:
         """An Option+Return was swallowed. With Option as the hotkey, that
@@ -827,6 +866,12 @@ class VlowApp(rumps.App):
         cancel = getattr(self._hotkey, "cancel_press", None)
         if cancel is not None:
             cancel()
+
+    def _on_escape(self) -> None:
+        """Escape while recording or streaming: throw the dictation away,
+        as menubar → Discard Recording does."""
+        _log(f"escape: discard (state={self._state.value})")
+        self._menu_discard(None)
 
     def _on_submit(self) -> None:
         """Option + Return twice while recording: stop, and press Return
@@ -871,14 +916,19 @@ class VlowApp(rumps.App):
             _log(f"warmup done in {time.time()-t0:.1f}s — hotkey is live")
             self._ready = True
             on_main_thread(self._refresh_status_icon)
-            # A model download changes what holding can do: re-say it.
+            # A model download changes what holding can do: re-say it, and
+            # re-arm the hold if it can stream now (or no longer can).
             on_main_thread(self._refresh_menu_text)
-            rumps.notification(*describe.ready_notification(self._config | {"mode": self._mode}))
+            on_main_thread(self._rearm_hold_if_changed)
+            card = describe.ready_notification(self._config | {"mode": self._mode})
+            if card != getattr(self, "_last_ready_card", None):  # not again for every key edit
+                self._last_ready_card = card
+                rumps.notification(*card)
         except Exception as e:
             print(f"warmup failed: {e}", flush=True)
             why = f"Couldn't start: {str(e).splitlines()[0][:120] if str(e) else type(e).__name__}"
             on_main_thread(lambda: self._set_status_icon("error", why))
-            rumps.notification("vlow warmup failed", self._mode, str(e))
+            rumps.notification("vlow couldn't start", "", str(e).splitlines()[0] if str(e) else type(e).__name__)
 
     def _set_status_icon(self, key: str, reason: str = "") -> None:
         if key == "error":
@@ -913,7 +963,7 @@ class VlowApp(rumps.App):
 
     def _on_double_tap(self) -> None:
         if not self._ready:
-            rumps.notification("vlow", "", "Model still loading…")
+            self._say_not_ready()
             return
         if self._state == State.IDLE:
             # Queued transcriptions no longer block a new recording; they keep
@@ -924,6 +974,12 @@ class VlowApp(rumps.App):
         else:
             # streaming owns the mic exclusively
             _log(f"double-tap ignored (state={self._state.value})")
+
+    def _say_not_ready(self) -> None:
+        if self._status_key == "error":
+            rumps.notification("vlow can't record yet", "", getattr(self, "_error_reason", ""))
+        else:
+            rumps.notification("vlow", "", "Still loading the model, a few seconds…")
 
     def _streaming_engine(self) -> "tuple[object, str] | None":
         """Which engine the hold gesture should use, following the Backend
@@ -952,6 +1008,8 @@ class VlowApp(rumps.App):
         # ignore unless we're idle.
         if not self._ready or self._state != State.IDLE:
             _log(f"hold ignored (ready={self._ready}, state={self._state.value})")
+            if not self._ready:
+                self._say_not_ready()
             return
         engine = self._streaming_engine()
         if engine is None:

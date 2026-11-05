@@ -322,7 +322,8 @@ private struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Toggle(isOn: $model.data.hold_to_stream) {
+                    Toggle(isOn: Binding(get: { model.data.hold_to_stream && streamTarget != "unavailable" },
+                                         set: { model.data.hold_to_stream = $0 })) {
                         Text("Hold to stream live")
                         Text(streamTarget == "unavailable"
                              ? "Whisper can't stream — switch the on-device model to Parakeet, or the backend to auto or AssemblyAI"
@@ -330,6 +331,7 @@ private struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    .disabled(streamTarget == "unavailable")
                 }
                 if model.data.mode == "ptt" || model.data.hold_to_stream {
                     Toggle(isOn: $model.data.stream_to_start_tab) {

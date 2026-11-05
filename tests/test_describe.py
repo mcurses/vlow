@@ -57,12 +57,18 @@ def test_streaming_route_defaults_to_mlx_whisper(monkeypatch):
     ],
 )
 def test_backend_label(setup, backend, model, label):
-    setup(backend, model)
+    setup(backend, model, key="k")
     assert describe.backend_label() == label
 
 
+def test_backend_label_auto_without_key_says_what_is_missing(setup):
+    setup("auto", PARAKEET)
+    assert describe.backend_label() == (
+        "Backend: Auto (Parakeet; add an AssemblyAI key for recordings over 60 s)")
+
+
 def test_backend_label_uses_auto_threshold(setup, monkeypatch):
-    setup("auto", "whisper-large-v3")
+    setup("auto", "whisper-large-v3", key="k")
     monkeypatch.setenv("VLOW_AUTO_THRESHOLD_SEC", "90")
     assert describe.backend_label() == "Backend: Auto (Whisper; AssemblyAI over 90 s)"
 
@@ -111,7 +117,8 @@ def test_ready_notification_toggle_streaming(setup):
 def test_ready_notification_toggle_no_key(setup):
     setup("auto", "whisper-large-v3")
     title, subtitle, message = describe.ready_notification({"tap_to_record": "single"})
-    assert subtitle == "Auto (Whisper; AssemblyAI over 60 s) · hold can't stream: no AssemblyAI key"
+    assert subtitle == ("Auto (Whisper; add an AssemblyAI key for recordings over 60 s)"
+                        " · hold can't stream: no AssemblyAI key")
     assert message == "Tap Fn / Globe to record."
 
 
@@ -132,3 +139,13 @@ def test_ready_notification_ptt(setup):
     setup("assemblyai", key="k")
     assert describe.ready_notification({"mode": "ptt", "hotkey": "left_opt"}) == (
         "vlow ready", "Push to talk · streams via AssemblyAI", "Hold Left Option to talk.")
+
+
+def test_auto_without_key_keeps_long_recordings_on_this_mac(setup):
+    import numpy as np
+    from vlow import transcribe
+    setup("auto", PARAKEET)
+    long = np.zeros(16000 * 120, dtype=np.float32)
+    assert transcribe.resolve_backend(long) == "mlx"
+    setup("auto", PARAKEET, key="k")
+    assert transcribe.resolve_backend(long) == "assemblyai"

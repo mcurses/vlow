@@ -305,6 +305,7 @@ class HoldDetector:
 
 
 RETURN_KEYCODES = (36, 76)  # Return, keypad Enter
+ESCAPE_KEYCODE = 53
 _OPTION = 1 << 19
 _CMD_CTRL = (1 << 18) | (1 << 20)
 
@@ -321,8 +322,10 @@ class SubmitTap:
     """
 
     def __init__(self, on_submit: Callable[[], None], on_key: Callable[[], None] = lambda: None,
-                 threshold: float = 0.35) -> None:
+                 threshold: float = 0.35, on_escape: Callable[[], None] | None = None) -> None:
         self._on_submit = on_submit
+        self._on_escape = on_escape  # a plain Escape while enabled: discard
+        self._returns = True  # Option+Return counts (recordings only, not streams)
         self._on_key = on_key  # a Return was swallowed (the hotkey press is a chord now)
         self._threshold = threshold
         self._last = 0.0
@@ -336,9 +339,10 @@ class SubmitTap:
         if self._tap is None:
             raise RuntimeError("could not create the keyboard event tap (Accessibility?)")
 
-    def enable(self, on: bool) -> None:
+    def enable(self, on: bool, returns: bool = True) -> None:
         import Quartz
         self._enabled = on
+        self._returns = returns
         self._last = 0.0
         if self._tap is not None:
             Quartz.CGEventTapEnable(self._tap, on)
@@ -371,7 +375,11 @@ class SubmitTap:
             return event
         flags = Quartz.CGEventGetFlags(event)
         keycode = Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode)
-        if keycode not in RETURN_KEYCODES or not flags & _OPTION or flags & _CMD_CTRL:
+        if keycode == ESCAPE_KEYCODE and self._on_escape is not None and not flags & (_OPTION | _CMD_CTRL):
+            if not Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventAutorepeat):
+                _on_main_thread(self._on_escape)
+            return None  # swallowed: Escape meant "throw this dictation away"
+        if not self._returns or keycode not in RETURN_KEYCODES or not flags & _OPTION or flags & _CMD_CTRL:
             return event
         self._on_key()
         if Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventAutorepeat):

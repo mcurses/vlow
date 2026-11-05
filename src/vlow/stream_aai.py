@@ -57,7 +57,7 @@ class StreamingSession:
         key = os.environ.get("ASSEMBLYAI_API_KEY")
         if not key:
             raise RuntimeError(
-                "ASSEMBLYAI_API_KEY required for ptt streaming."
+                "No AssemblyAI API key: add yours in Settings → AssemblyAI, or pick Parakeet to stream on this Mac."
             )
 
         from .config import AAI_REGIONS, aai_region

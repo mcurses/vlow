@@ -38,9 +38,11 @@ but the audio is still on disk (see
 on near-silent audio. Confirm the mic is reaching the recorder with
 `vlow test` and watch the reported captured duration.
 
-**Paste produces nothing.** Some apps suppress synthesized `Cmd+V`. The
-transcript is still on your clipboard — paste it by hand. Or use **Re-paste
-Last** from the menubar.
+**Paste produces nothing.** Some apps suppress synthesized `Cmd+V`, or no
+text field had focus. vlow puts your own clipboard back after every paste,
+so the transcript is not on it: use **Copy Last Transcript** from the
+menubar, then paste with ⌘V. The text is also saved next to the recording
+(**Reveal Last Recording**).
 
 **A model won't download.** Unauthenticated Hugging Face downloads are
 rate-limited; see [Configuration](configuration.md#on-device-models) for the

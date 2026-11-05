@@ -35,6 +35,8 @@ def backend_label() -> str:
     name = backend_name()
     model = short_model(local_models.selected_key())
     if name == "auto":
+        if not os.environ.get("ASSEMBLYAI_API_KEY"):
+            return f"Backend: Auto ({model}; add an AssemblyAI key for recordings over {auto_threshold_sec():.0f} s)"
         return f"Backend: Auto ({model}; AssemblyAI over {auto_threshold_sec():.0f} s)"
     if name == "mlx":
         return f"Backend: On-device ({model})"
