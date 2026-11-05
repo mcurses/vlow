@@ -101,6 +101,9 @@ def current() -> dict:
 
     out["board_unavailable"] = availability()
     out["board_default"] = default_board_id()
+    from .board import QUESTION
+
+    out["board_question"] = QUESTION
     return out
 
 

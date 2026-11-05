@@ -124,7 +124,10 @@ twice while recording: paste and send". "hold to stream" only appears when
 holding can stream right now. The next line names the backend.
 
 The icon reflects state: mic idle, dimmed mic loading, red mic recording,
-waveform transcribing, warning triangle error. A small floating overlay also
+waveform transcribing, warning triangle error. The menu's top line and the
+icon's tooltip say the same in words, and for the warning triangle they name
+the reason ("Parakeet TDT 0.6B v3 not downloaded: Settings → On-device
+model"). A small floating overlay also
 shows the current state while you record.
 
 When a dictation ends up nowhere, a notification says why: the

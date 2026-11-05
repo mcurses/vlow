@@ -203,6 +203,7 @@ def _board(action: str | None, board_id: str | None, ask_to: str | None = None) 
     except RuntimeError as e:
         print(f"vlow: {e}", file=sys.stderr)
         return 1
+    print(f"the board answers: {board.QUESTION}")
     if current:
         print(f"connected: {current}, fed by the running vlow every {board.FEED_EVERY_S // 60} minutes")
         print(f"open it: {board.link(current)}")
@@ -238,7 +239,7 @@ def _parser() -> argparse.ArgumentParser:
         ("restart", "restart the background vlow, picking up new code"),
     ):
         sub.add_parser(name, help=blurb)
-    stp = sub.add_parser("status", help="whether vlow is running, plus the last log lines")
+    stp = sub.add_parser("status", help="whether vlow is running, whether it reaches meum, and the last log lines")
     stp.add_argument(
         "--json", action="store_true",
         help="setup, recent dictations (lengths and outcomes, no text) and usage, as JSON",
@@ -252,7 +253,8 @@ def _parser() -> argparse.ArgumentParser:
     bd.add_argument("action", nargs="?", choices=("connect", "disconnect", "feed"))
     bd.add_argument("--board", metavar="ID", help="<owner>/<project>/<board> (default: <you>/mac/vlow)")
     bd.add_argument("--ask-to", metavar="ADDRESS",
-                    help="connect: where questions typed on the board go (see vinea guide)")
+                    help="connect: where questions typed on the board go, e.g. role:you/vlow/maintainer "
+                    "(see vinea guide)")
 
     lg = sub.add_parser("logs", help="follow vlow's log (Ctrl-C to stop)")
     lg.add_argument(

@@ -49,6 +49,7 @@ struct SettingsData: Codable, Equatable {
     var board = ""  // the vinea board the running vlow feeds; "" = none
     var board_unavailable = ""  // why there can be no board, "" when there can
     var board_default = ""
+    var board_question = ""
     var local_models: [LocalModelInfo] = []  // read-only, from local_models.py
 }
 
@@ -619,7 +620,7 @@ private struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else if model.data.board.isEmpty {
-                        Text("Setup, the last dictations and what failed, on the board \(model.data.board_default). Lengths and outcomes only, never your text")
+                        Text("\u{201C}\(model.data.board_question)\u{201D} answered on the board \(model.data.board_default): setup, the last dictations and what failed. Lengths and outcomes only, never your text")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {

@@ -193,6 +193,8 @@ class VlowApp(rumps.App):
 
         # The first lines say how to dictate in this configuration; the
         # second gesture line is hidden in push-to-talk mode.
+        self._state_item = rumps.MenuItem("vlow:state")
+        self._state_item.set_callback(None)
         self._gesture_item = rumps.MenuItem("vlow:gesture")
         self._gesture_item.set_callback(None)
         self._submit_item = rumps.MenuItem("vlow:submit")
@@ -209,6 +211,7 @@ class VlowApp(rumps.App):
         self._device_menu = rumps.MenuItem("Input Device")
         self._populate_device_menu()
         self.menu = [
+            self._state_item,
             self._gesture_item,
             self._submit_item,
             None,
@@ -226,6 +229,7 @@ class VlowApp(rumps.App):
         ]
 
         self._refresh_menu_text()
+        self._show_state_line(self._status_key)
 
         # NSEvent monitor + NSPanel + threads don't actually need NSApp.run()
         # to be active; both rumps.Timer and NSOperationQueue main-queue
@@ -849,7 +853,8 @@ class VlowApp(rumps.App):
                 # Download button instead (and open Settings the first time).
                 model = local_models.selected()
                 _log(f"{model.key} not downloaded — waiting for the user")
-                on_main_thread(lambda: self._set_status_icon("error"))
+                why = f"{model.display} not downloaded: Settings → On-device model"
+                on_main_thread(lambda: self._set_status_icon("error", why))
                 rumps.notification(
                     f"vlow needs {model.display}",
                     f"One-time download, about {model.approx_bytes / 1e9:.1f} GB",
@@ -870,10 +875,14 @@ class VlowApp(rumps.App):
             rumps.notification(*describe.ready_notification(self._config | {"mode": self._mode}))
         except Exception as e:
             print(f"warmup failed: {e}", flush=True)
-            on_main_thread(lambda: self._set_status_icon("error"))
+            why = f"Couldn't start: {str(e).splitlines()[0][:120] if str(e) else type(e).__name__}"
+            on_main_thread(lambda: self._set_status_icon("error", why))
             rumps.notification("vlow warmup failed", self._mode, str(e))
 
-    def _set_status_icon(self, key: str) -> None:
+    def _set_status_icon(self, key: str, reason: str = "") -> None:
+        if key == "error":
+            self._error_reason = reason or getattr(self, "_error_reason", "") or "Something went wrong: see vlow logs"
+        self._show_state_line(key)
         if key == self._status_key:
             return
         self._status_key = key
@@ -882,6 +891,24 @@ class VlowApp(rumps.App):
         # and its icon setter reads the current template flag.
         self.template = is_template
         self.icon = str(_ICON_DIR / filename)
+
+    def _show_state_line(self, key: str) -> None:
+        """Say in words what the icon shows: the menu's top line and the
+        icon's tooltip. The warning state names its reason."""
+        text = {
+            "loading": "Loading the model…",
+            "idle": "Ready",
+            "recording": "Recording",
+            "busy": "Transcribing",
+            "error": getattr(self, "_error_reason", ""),
+        }.get(key, key)
+        item = getattr(self, "_state_item", None)
+        if item is not None:
+            item.title = ("⚠︎ " if key == "error" else "") + text
+        try:
+            self._nsapp.nsstatusitem.button().setToolTip_(f"vlow: {text}")
+        except Exception:
+            pass  # the status item exists only once the app runs
 
     def _on_double_tap(self) -> None:
         if not self._ready:
@@ -1260,6 +1287,11 @@ class VlowApp(rumps.App):
             note = ""
             if submit:
                 note = " with Return" if submitted else " (meum too old to press Return: not sent)"
+                if not submitted:
+                    on_main_thread(lambda: rumps.notification(
+                        "Pasted, not sent", "This meum can't press Return after a paste.",
+                        "Press Return in the tab yourself, or update meum.",
+                    ))
             _log(f"pasted into meum tab {tab}{note}")
             return True
         except meum.MeumError as e:

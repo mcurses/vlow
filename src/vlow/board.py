@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DEFINITION = Path(__file__).with_name("board.json")
+QUESTION = json.loads(DEFINITION.read_text())["question"]
 FEED_EVERY_S = 300
 VINEA_TIMEOUT_S = 60
 
@@ -140,7 +141,7 @@ def collect(live: dict | None = None) -> dict:
     """Everything the board shows, also printed by `vlow status --json`.
     `live` comes from the running app (state, queue); without it the
     running copy is only found by its pid."""
-    from . import describe, history, local_models, single
+    from . import describe, history, local_models, meum, single
     from .config import load as load_config
     from .recordings import PENDING_DIR, RECORDINGS_DIR
 
@@ -182,6 +183,7 @@ def collect(live: dict | None = None) -> dict:
             for e in entries
         ],
         "month_start": month_start.isoformat(timespec="seconds"),
+        "meum": meum.diagnose(),
     }
 
 

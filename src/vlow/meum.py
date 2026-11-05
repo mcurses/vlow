@@ -136,10 +136,11 @@ def diagnose() -> str:
     methods = set(info.get("methods") or []) if isinstance(info, dict) else set()
     missing = [m for m in ("tab.focused", "tab.paste") if methods and m not in methods]
     version = info.get("version") or "development build"
-    line = f"meum {version}, API {info.get('api', '?')}, at {path}"
     if missing:
-        line += f"; missing {', '.join(missing)}: dictation pastes the ordinary way"
-    return line
+        return (f"meum {version} at {path} lacks {', '.join(missing)}: "
+                "dictating into meum uses an ordinary paste")
+    return (f"reachable (meum {version}, API {info.get('api', '?')}). "
+            "Dictations started in meum go to the tab you started in.")
 
 
 def paste(tab: str, text: str, submit: bool = False) -> bool:
