@@ -361,7 +361,7 @@ private struct SettingsView: View {
                     } else {
                         Text("\(tapWord) \(hotkeyName) to start recording and again to stop and paste. While recording, Option and Return twice stops, pastes and presses Return.")
                     }
-                    Text("While you record, a glass pill shows your voice. Each small blob to its left is an earlier recording still being transcribed; texts arrive in the order you spoke them. In meum, the line above the pill (→ workspace · roles) names the tab the text will go to.")
+                    Text("While you record, a glass pill shows your voice. Each small blob to its left is an earlier recording still being transcribed; texts arrive in the order you spoke them. In meum, the line above the pill (→ workspace · labels) names the tab the text will go to.")
                 }
             }
 

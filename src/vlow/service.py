@@ -102,6 +102,9 @@ def status() -> int:
     else:
         print(f"cli: {link['state']} ({link['link']}) — run 'vlow install-cli'")
 
+    from . import meum
+
+    print(f"meum: {meum.diagnose()}")
     print(f"--- last log lines ({ERR_LOG}):")
     try:
         lines = ERR_LOG.read_text(errors="replace").splitlines()[-5:]

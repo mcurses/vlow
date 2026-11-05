@@ -75,8 +75,8 @@ def is_meum(app) -> bool:
 
 class Focused(NamedTuple):
     tab: str
-    # The session running in the tab, its labels (the roles it holds, put
-    # there by whatever tool knows them) and the workspace's name, as meum
+    # The session running in the tab, the tab's labels (put there by
+    # whatever tool knows them) and the workspace's name, as meum
     # reports them. Display only: any local process can name itself
     # anything, so delivery always goes by tab id.
     name: str | None = None
@@ -125,6 +125,28 @@ def focused() -> Focused | None:
         if ws.get("selected") and ws.get("focusedTabID"):
             return Focused(str(ws["focusedTabID"]), workspace=_clean(ws.get("name")) or None)
     return None
+
+
+def diagnose() -> str:
+    """One line for `vlow status`: whether vlow can reach meum and whether
+    that meum serves what vlow uses. Without it, dictating into meum falls
+    back to an ordinary paste and the pill names no tab."""
+    path = socket_path()
+    if not path.exists():
+        return f"not found (no socket at {path}): dictating into meum uses an ordinary paste"
+    try:
+        info = _call("system.ping", {}, FOCUS_TIMEOUT_SEC) or {}
+    except MeumError as e:
+        if e.code == "method_not_found":
+            return f"reachable at {path} (an older meum without system.ping)"
+        return f"socket at {path}, but meum doesn't answer ({e.code})"
+    methods = set(info.get("methods") or []) if isinstance(info, dict) else set()
+    missing = [m for m in ("tab.focused", "tab.paste") if methods and m not in methods]
+    version = info.get("version") or "development build"
+    line = f"meum {version}, API {info.get('api', '?')}, at {path}"
+    if missing:
+        line += f"; missing {', '.join(missing)}: dictation pastes the ordinary way"
+    return line
 
 
 def paste(tab: str, text: str, submit: bool = False) -> bool:

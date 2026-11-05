@@ -1063,6 +1063,10 @@ class VlowApp(rumps.App):
             if took > 0.25:
                 _log(f"meum took {took:.2f}s to name the focused tab")
             self._target_meum_tab = focused.tab if focused else None
+            if focused is None and not getattr(self, "_meum_unreachable_logged", False):
+                # The caption silently disappears otherwise; say why, once per run.
+                self._meum_unreachable_logged = True
+                _log(f"meum is in front but named no terminal tab (a widget tab, or meum unreachable); meum: {meum.diagnose()}")
             if focused:
                 who = ", ".join(filter(None, [focused.workspace, *focused.labels]))
                 _log(f"target meum tab: {focused.tab}" + (f" ({who})" if who else ""))
