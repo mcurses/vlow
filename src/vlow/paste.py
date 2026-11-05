@@ -242,9 +242,14 @@ def paste_into(text: str, target, return_focus: bool = True, submit: bool = Fals
     `submit` presses Return after the paste, before focus goes back.
     Returns "direct" | "switched" | "fallback" for the log."""
     current = frontmost_app()
-    if target is None or target.isTerminated() or is_self(target):
+    if target is None:
         paste(text, submit)
         return "direct"
+    if target.isTerminated() or is_self(target):
+        # The app it belongs to is gone: paste where the user is, but don't
+        # send it off there (same rule as the fallback below).
+        paste(text)
+        return "fallback"
     if current is not None and current.processIdentifier() == target.processIdentifier():
         paste(text, submit)
         return "direct"
