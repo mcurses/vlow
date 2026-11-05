@@ -22,6 +22,19 @@ dylib that the checkout loads from `dist/`:
 scripts/build-glass.sh  # → dist/libVlowGlass.dylib
 ```
 
+### Tests
+
+```bash
+uv run --with pytest pytest -q
+```
+
+The suite in `tests/` covers the pure logic: the menu and notification
+wording, the dictation history, the board widgets, the single-instance lock,
+the transcription queue's paste order and `uninstall`'s removal. It points
+`HOME` at a temporary folder before importing vlow, so it never touches the
+real `~/Library`, `~/.config/vlow`, `~/.local/bin` or launchd, and it never
+starts the app.
+
 ### Running the checkout under launchd
 
 Turning on **Start vlow at login** works from a checkout too, but by default
