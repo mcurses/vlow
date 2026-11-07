@@ -156,9 +156,9 @@ LEVEL_PUSH_INTERVAL_SEC = 1 / 29
 # the recording icon stays system-red.
 _ICON_DIR = menubar_icon_dir()
 _STATUS_ICONS = {
-    "loading": ("mic-dim.png", True),
-    "idle": ("mic.png", True),
-    "recording": ("mic-red.png", False),
+    "loading": ("mark-dim.png", True),
+    "idle": ("mark.png", True),
+    "recording": ("mark-red.png", False),
     "busy": ("waveform.png", True),
     "error": ("warn.png", True),
 }

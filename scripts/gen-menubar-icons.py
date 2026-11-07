@@ -2,11 +2,11 @@
 
 Run: uv run python scripts/gen-menubar-icons.py
 Outputs 80x80 PNGs (rumps scales them to 20pt in the status bar):
-  mic.png      idle          (template)
-  mic-dim.png  model loading (template, 40% alpha)
-  mic-red.png  recording     (color, system red)
-  waveform.png transcribing  (template)
-  warn.png     warmup failed (template)
+  mark.png     idle          (template)  vlow's mark, from mark.svg
+  mark-dim.png model loading (template, 40% alpha)
+  mark-red.png recording     (color, system red)
+  waveform.png transcribing  (template)  SF Symbol
+  warn.png     warmup failed (template)  SF Symbol
 """
 
 from pathlib import Path
@@ -67,11 +67,42 @@ def render(symbol: str, out_name: str, color=None, alpha: float = 1.0) -> None:
     print(f"wrote {out}")
 
 
+MARK_SVG = OUT_DIR / "mark.svg"
+MARK_FILL = 18 / 22  # the mark fills 18pt of the 22pt status-item canvas
+
+
+def render_mark(out_name: str, color=None, alpha: float = 1.0) -> None:
+    img = NSImage.alloc().initWithContentsOfFile_(str(MARK_SVG))
+    if img is None:
+        raise SystemExit(f"cannot read {MARK_SVG}")
+    rep = NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
+        None, CANVAS, CANVAS, 8, 4, True, False, "NSCalibratedRGBColorSpace", 0, 0
+    )
+    ctx = NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.setCurrentContext_(ctx)
+    side = CANVAS * MARK_FILL
+    size = img.size()
+    rect = NSMakeRect((CANVAS - side) / 2, (CANVAS - side) / 2, side, side)
+    img.drawInRect_fromRect_operation_fraction_(
+        rect, NSMakeRect(0, 0, size.width, size.height), NSCompositingOperationSourceOver, alpha
+    )
+    if color is not None:
+        from AppKit import NSCompositingOperationSourceAtop, NSRectFillUsingOperation
+
+        color.set()
+        NSRectFillUsingOperation(NSMakeRect(0, 0, CANVAS, CANVAS), NSCompositingOperationSourceAtop)
+    NSGraphicsContext.restoreGraphicsState()
+    out = OUT_DIR / out_name
+    rep.representationUsingType_properties_(NSPNGFileType, None).writeToFile_atomically_(str(out), True)
+    print(f"wrote {out}")
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    render("mic.fill", "mic.png")
-    render("mic.fill", "mic-dim.png", alpha=0.4)
-    render("mic.fill", "mic-red.png", color=NSColor.systemRedColor())
+    render_mark("mark.png")
+    render_mark("mark-dim.png", alpha=0.4)
+    render_mark("mark-red.png", color=NSColor.systemRedColor())
     render("waveform", "waveform.png")
     render("exclamationmark.triangle.fill", "warn.png")
 

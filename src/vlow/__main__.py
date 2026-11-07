@@ -135,7 +135,7 @@ def selftest(require_bundle: bool = False) -> int:
     dylib = resources.glass_dylib()
     if not dylib.exists():
         problems.append(f"missing glass dylib: {dylib} (run scripts/build-glass.sh)")
-    icon = resources.menubar_icon_dir() / "mic.png"
+    icon = resources.menubar_icon_dir() / "mark.png"
     if not icon.exists():
         problems.append(f"missing menubar icons: {icon}")
 
