@@ -15,6 +15,7 @@ from __future__ import annotations
 import getpass
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -27,10 +28,22 @@ FEED_EVERY_S = 300
 VINEA_TIMEOUT_S = 60
 
 
+def machine_name() -> str:
+    """This Mac's local host name ("amo" for amo.local), lower case and
+    reduced to letters, digits and dashes; "mac" if it has none."""
+    try:
+        out = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True,
+                             text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    name = re.sub(r"[^a-z0-9-]+", "-", out.strip().lower()).strip("-")
+    return name or "mac"
+
+
 def default_board_id() -> str:
-    """<user>/mac/vlow: a board of this Mac, not of a repo. With several
-    Macs, give each its own: `vlow board connect --board <user>/<machine>/vlow`."""
-    return f"{getpass.getuser()}/mac/vlow"
+    """<user>/<machine>/vlow: a board of this Mac, not of a repo, so each
+    Mac gets its own."""
+    return f"{getpass.getuser()}/{machine_name()}/vlow"
 
 
 def link(board_id: str) -> str:

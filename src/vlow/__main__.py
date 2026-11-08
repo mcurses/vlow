@@ -251,7 +251,7 @@ def _parser() -> argparse.ArgumentParser:
         "a connected board every 5 minutes and after each dictation; no dictated text is sent.",
     )
     bd.add_argument("action", nargs="?", choices=("connect", "disconnect", "feed"))
-    bd.add_argument("--board", metavar="ID", help="<owner>/<project>/<board> (default: <you>/mac/vlow)")
+    bd.add_argument("--board", metavar="ID", help="<owner>/<project>/<board> (default: <you>/<this Mac's name>/vlow)")
 
     lg = sub.add_parser("logs", help="follow vlow's log (Ctrl-C to stop)")
     lg.add_argument(

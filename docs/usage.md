@@ -252,7 +252,7 @@ lengths, engines and outcomes are sent, never what you said.
 Turn on **Settings → On this Mac → Show a board in vinea**, or:
 
 ```bash
-vlow board connect          # create the board (<you>/mac/vlow) and fill it
+vlow board connect          # create the board (<you>/<this Mac's name>/vlow) and fill it
 vlow board                  # is one connected, and its link
 vlow board disconnect       # stop feeding it; the board stays in vinea
 vlow status --json          # the same data, for scripts
@@ -264,8 +264,9 @@ or the Mac asleep). vlow only runs the `vinea` command; vinea's address and
 login stay in vinea's own settings. While a board is connected, each
 dictation's outcome is kept in
 `~/Library/Application Support/vlow/history.jsonl` for about two months;
-without a board nothing is recorded. With several Macs, give each its own
-board: `vlow board connect --board <you>/<machine>/vlow`.
+without a board nothing is recorded. The board is named after the Mac (its
+local host name), so several Macs get one each; `--board <owner>/<project>/<board>`
+picks another.
 
 ## Uninstall
 

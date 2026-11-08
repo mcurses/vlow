@@ -168,3 +168,12 @@ def test_vinea_env_carries_no_secrets(monkeypatch):
 def test_render_definition_rejects_bad_ids(bad):
     with pytest.raises(RuntimeError):
         board.render_definition(bad)
+
+
+@pytest.mark.parametrize("out, name", [("amo\n", "amo"), ("Max's MacBook Pro\n", "max-s-macbook-pro"), ("", "mac")])
+def test_default_board_id_names_the_machine(monkeypatch, out, name):
+    class R:
+        stdout = out
+    monkeypatch.setattr(board.subprocess, "run", lambda *a, **k: R)
+    monkeypatch.setattr(board.getpass, "getuser", lambda: "me")
+    assert board.default_board_id() == f"me/{name}/vlow"
