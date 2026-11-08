@@ -96,15 +96,20 @@ instead (that is what CI passes).
 
 ## Releasing
 
-Releases are built, signed and notarized locally, then published by hand:
+Releases are built, signed and notarized on a Mac with the Developer ID
+certificate and a notarytool keychain profile, then published, in one command:
 
 ```bash
-# bump version in pyproject.toml, commit "Release X.Y.Z"
-VLOW_SIGN_IDENTITY="Developer ID Application: <Name> (<TEAMID>)" \
-  VLOW_NOTARIZE=1 scripts/build-release.sh
-git push origin main
-gh release create vX.Y.Z dist/vlow-X.Y.Z-arm64.dmg --target main --title vX.Y.Z --notes "…"
+scripts/release.sh --check X.Y.Z docs/releases/X.Y.Z.md   # only the checks
+scripts/release.sh X.Y.Z docs/releases/X.Y.Z.md           # release
 ```
+
+It refuses uncommitted changes (other than the notes file), a version not
+newer than the latest release, and an existing tag. Then it sets the
+version, commits "Release X.Y.Z" with the notes, runs
+`VLOW_NOTARIZE=1 scripts/build-release.sh`, pushes main and publishes the
+GitHub release with the DMG. If a later step fails, the same command
+resumes after the commit.
 
 Then set `version` and `sha256` (`shasum -a 256` of the DMG) in
 `Casks/vlow.rb` of the [mcurses/homebrew-vlow](https://github.com/mcurses/homebrew-vlow)
