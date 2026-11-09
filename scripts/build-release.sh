@@ -22,6 +22,11 @@
 #                         (default "vlow"; create it once with
 #                         `xcrun notarytool store-credentials vlow --key …`).
 #   VLOW_SKIP_DMG=1       stop after the .app (faster local iteration)
+#   VLOW_PHASE            all (default) | build | sign. CI runs "build"
+#                         without any secret (an ad-hoc signed, smoke-tested
+#                         .app), then "sign" with only the signing secrets:
+#                         re-sign that .app, notarize, DMG. The build runs
+#                         third-party installers; the secrets never meet them.
 #
 # Requirements: uv, Xcode Command Line Tools (clang, swiftc w/ macOS 26 SDK).
 
@@ -40,6 +45,12 @@ VERSION="${VLOW_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$PROJECT_DIR/pyp
 VERSION="${VERSION#v}"
 SIGN_IDENTITY="${VLOW_SIGN_IDENTITY:--}"
 DMG="$PROJECT_DIR/dist/vlow-$VERSION-$ARCH.dmg"
+PHASE="${VLOW_PHASE:-all}"
+case "$PHASE" in
+  all|sign) ;;
+  build) SIGN_IDENTITY="-" ;;
+  *) echo "Error: VLOW_PHASE must be all, build or sign" >&2; exit 1 ;;
+esac
 
 log() { printf '\n==> %s\n' "$*"; }
 
@@ -64,6 +75,9 @@ notarize() {
   fi
 }
 
+if [ "$PHASE" = "sign" ]; then
+  [ -x "$CONTENTS/MacOS/vlow" ] || { echo "Error: no built $APP to sign (run VLOW_PHASE=build first)" >&2; exit 1; }
+else
 command -v uv >/dev/null || { echo "Error: uv not found" >&2; exit 1; }
 command -v clang >/dev/null || { echo "Error: clang not found — install Xcode CLT" >&2; exit 1; }
 
@@ -180,6 +194,8 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 PLIST
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 
+fi  # end of the build steps (skipped by VLOW_PHASE=sign)
+
 # --- 7. Sign -----------------------------------------------------------------
 log "Signing (identity: $SIGN_IDENTITY)"
 SIGN_ARGS=(--force --sign "$SIGN_IDENTITY")
@@ -197,8 +213,11 @@ codesign --verify --deep --strict --verbose=1 "$APP"
 
 # --- 8. Smoke test -------------------------------------------------------------
 log "Smoke test: importing the app stack from inside the bundle"
-"$CONTENTS/MacOS/vlow" selftest --bundled
+# A clean environment: whatever credentials this process holds stay out of
+# the bundled code.
+env -i HOME="$HOME" PATH=/usr/bin:/bin TMPDIR="${TMPDIR:-/tmp}" "$CONTENTS/MacOS/vlow" selftest --bundled
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
+[ "$PHASE" = "build" ] && exit 0
 
 # Staple the .app itself, not just the DMG: an app dragged out of a stapled
 # DMG carries no ticket of its own and needs Apple's servers for its first

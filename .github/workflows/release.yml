@@ -33,17 +33,12 @@ jobs:
     runs-on: macos-26
     outputs:
       published: ${{ steps.publish.outcome == 'success' }}
-    env:
-      MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-      MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+    # Secrets live only in the steps that need them: the build (which runs
+    # third-party installers) and the actions see none of them.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: astral-sh/setup-uv@v10.0.1  # no moving v10 tag exists yet
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
           enable-cache: true
 
@@ -56,8 +51,30 @@ jobs:
             echo "version=0.0.0-dev${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Which signing secrets are set
+        id: secrets
+        env:
+          HAS_CERT: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_SIGN_IDENTITY != '' }}
+          HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
+        run: |
+          echo "sign=$HAS_CERT" >> "$GITHUB_OUTPUT"
+          echo "notarize=$HAS_NOTARY" >> "$GITHUB_OUTPUT"
+
+      - name: Build vlow.app (no secrets)
+        env:
+          VLOW_VERSION: ${{ steps.version.outputs.version }}
+          VLOW_PHASE: build
+        run: |
+          set -o pipefail
+          sw_vers
+          xcodebuild -version
+          scripts/build-release.sh 2>&1 | grep -v 'replacing existing signature'
+
       - name: Import Developer ID certificate
-        if: env.MACOS_CERTIFICATE_P12 != ''
+        if: steps.secrets.outputs.sign == 'true'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
           KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
           KEYCHAIN_PW="$(openssl rand -hex 16)"
@@ -71,19 +88,25 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
           rm -f "$RUNNER_TEMP/cert.p12"
 
-      - name: Build vlow.app and DMG
+      - name: Sign, notarize and wrap in a DMG
         env:
           VLOW_VERSION: ${{ steps.version.outputs.version }}
-          VLOW_SIGN_IDENTITY: ${{ env.MACOS_SIGN_IDENTITY || '-' }}
-          VLOW_NOTARIZE: ${{ env.APPLE_ID != '' && env.MACOS_SIGN_IDENTITY != '' && '1' || '' }}
+          VLOW_PHASE: sign
+          VLOW_SIGN_IDENTITY: ${{ steps.secrets.outputs.sign == 'true' && secrets.MACOS_SIGN_IDENTITY || '-' }}
+          VLOW_NOTARIZE: ${{ steps.secrets.outputs.sign == 'true' && steps.secrets.outputs.notarize == 'true' && '1' || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           set -o pipefail
-          sw_vers
-          xcodebuild -version
           scripts/build-release.sh 2>&1 | grep -v 'replacing existing signature'
 
+      - name: Remove the signing keychain
+        if: always() && steps.secrets.outputs.sign == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
+
       - name: Upload DMG artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: vlow-${{ steps.version.outputs.version }}-arm64
           path: dist/vlow-*.dmg
@@ -91,8 +114,8 @@ jobs:
 
       - name: Publish GitHub Release
         id: publish
-        if: github.ref_type == 'tag' && env.MACOS_SIGN_IDENTITY != '' && env.APPLE_ID != ''
-        uses: softprops/action-gh-release@v3
+        if: github.ref_type == 'tag' && steps.secrets.outputs.sign == 'true' && steps.secrets.outputs.notarize == 'true'
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
         with:
           files: dist/vlow-*.dmg
           generate_release_notes: true
@@ -111,21 +134,23 @@ jobs:
     needs: build-dmg
     if: github.ref_type == 'tag' && needs.build-dmg.outputs.published == 'true'
     runs-on: ubuntu-latest
-    env:
-      TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
     steps:
-      - name: Skip without tap token
-        if: env.TAP_GITHUB_TOKEN == ''
-        run: echo "TAP_GITHUB_TOKEN not set — skipping cask bump" && exit 0
+      - name: Is the tap token set
+        id: tap
+        env:
+          HAS_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN != '' }}
+        run: |
+          echo "set=$HAS_TOKEN" >> "$GITHUB_OUTPUT"
+          [ "$HAS_TOKEN" = true ] || echo "TAP_GITHUB_TOKEN not set — skipping cask bump"
 
-      - uses: actions/checkout@v7
-        if: env.TAP_GITHUB_TOKEN != ''
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: steps.tap.outputs.set == 'true'
         with:
           repository: mcurses/homebrew-vlow
           token: ${{ secrets.TAP_GITHUB_TOKEN }}
 
       - name: Update Casks/vlow.rb
-        if: env.TAP_GITHUB_TOKEN != ''
+        if: steps.tap.outputs.set == 'true'
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
