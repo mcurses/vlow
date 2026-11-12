@@ -176,6 +176,12 @@ vlow start|stop|restart   # steer the background vlow
 vlow uninstall            # remove vlow from this Mac (see Uninstall)
 ```
 
+Only one vlow runs at a time: a second copy refuses to start. An older copy
+from before that rule (a source checkout, an earlier release) can still run
+beside a new one. `vlow status` lists every running copy with its pid and path.
+While another copy runs, vlow leaves the `vlow` command and the login item
+alone and tells you which copy to quit. It never quits that copy itself.
+
 ### Getting `vlow` on your PATH
 
 On first launch vlow symlinks itself into `~/.local/bin`, which needs no

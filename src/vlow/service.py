@@ -93,6 +93,18 @@ def status() -> int:
     else:
         print('not running, and not set to start at login (Settings → "Start vlow at login")')
 
+    from . import instances
+
+    found = instances.running()
+    if not found:
+        print("running copies: none")
+    else:
+        print(f"running cop{'y' if len(found) == 1 else 'ies'}:")
+        for inst in found:
+            print(f"  {inst.describe()}")
+        if len(found) > 1:
+            print("  more than one: quit the copy you don't use")
+
     link = cli_link.status()
     where = link["target"] or "unknown"
     if link["state"] == "ok" and not link["on_path"]:

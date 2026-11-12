@@ -789,16 +789,11 @@ class VlowApp(rumps.App):
             install_termination_hook(self.emergency_save)
         except Exception as e:
             _log(f"termination hook failed to install: {e}")
-        try:
-            # Keep the login agent pointing at this copy of vlow — otherwise
-            # moving from a checkout to /Applications leaves it launching a
-            # path that no longer exists.
-            login_item.refresh()
-        except Exception as e:
-            _log(f"login item refresh failed: {e}")
-        # Same idea for `vlow` on the user's PATH. Off the main thread: it
-        # asks the login shell for its PATH, which can take a moment.
-        threading.Thread(target=self._refresh_cli_link, daemon=True).start()
+        # Point the login agent and `vlow` on the user's PATH at this copy,
+        # so moving from a checkout to /Applications doesn't leave them on a
+        # path that no longer exists. Off the main thread: the PATH check
+        # asks the login shell, which can take a moment.
+        threading.Thread(target=self._repoint_to_self, daemon=True).start()
         threading.Thread(target=self._auto_update_loop, daemon=True).start()
         threading.Thread(target=self._watch_accessibility, args=(trusted,), daemon=True).start()
         history.enabled = bool(settings_mod.current().get("board"))
@@ -867,9 +862,29 @@ class VlowApp(rumps.App):
                     "then relaunch vlow.",
                 )
 
-    def _refresh_cli_link(self) -> None:
-        """Keep `vlow` on PATH pointing here, silently — ~/.local/bin is the
-        user's own directory, so there is nothing to ask permission for."""
+    def _repoint_to_self(self) -> None:
+        """Keep the login agent and `vlow` on PATH pointing here, silently:
+        both live in the user's own folders. Not while an older copy runs
+        (one from before the single-instance lock): each copy would take
+        them back at its start, so the last started would win. Name it and
+        leave it running; quitting it is the user's call."""
+        from . import instances
+
+        others = instances.running()
+        if others:
+            names = "; ".join(o.describe() for o in others)
+            _log(f"another vlow is running ({names}): leaving the login item and the cli link alone")
+            rumps.notification(
+                "vlow",
+                "Another copy of vlow is running",
+                f"{names}. Quit the copy you don't use; until then this one leaves "
+                "the `vlow` command and the login item as they are.",
+            )
+            return
+        try:
+            login_item.refresh()
+        except Exception as e:
+            _log(f"login item refresh failed: {e}")
         try:
             cli_link.ensure()
         except Exception as e:
