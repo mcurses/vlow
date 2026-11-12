@@ -24,7 +24,13 @@ VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$PROJECT_DIR/pyproject.toml")"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-cp "$PROJECT_DIR/assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+# The icon in its four macOS appearances (light, dark, clear, tinted):
+# Assets.car for macOS 11+, AppIcon.icns (up to 1024 px) for older readers.
+# Needs the Xcode 26 toolchain to read the .icon bundle.
+xcrun actool "$PROJECT_DIR/assets/AppIcon.icon" --compile "$APP/Contents/Resources" \
+  --platform macosx --minimum-deployment-target 14.0 --app-icon AppIcon \
+  --standalone-icon-behavior all \
+  --output-partial-info-plist "$(mktemp -t vlow-icon-plist)" >/dev/null
 
 # CFBundleName drives the human-readable name in Privacy & Security.
 # CFBundleIdentifier drives the TCC key; LSUIElement hides us from the Dock.
@@ -40,6 +46,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>CFBundleName</key>
     <string>vlow</string>
     <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>CFBundleDisplayName</key>
     <string>vlow</string>

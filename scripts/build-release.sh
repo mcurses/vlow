@@ -28,7 +28,7 @@
 #                         re-sign that .app, notarize, DMG. The build runs
 #                         third-party installers; the secrets never meet them.
 #
-# Requirements: uv, Xcode Command Line Tools (clang, swiftc w/ macOS 26 SDK).
+# Requirements: uv, Xcode 26 (clang, swiftc w/ macOS 26 SDK, actool for the .icon).
 
 set -euo pipefail
 
@@ -150,7 +150,13 @@ log "Trimming the Python tree"
 
 # --- 6. Resources + Info.plist ------------------------------------------------
 log "Copying resources"
-cp "$PROJECT_DIR/assets/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
+# The icon in its four macOS appearances (light, dark, clear, tinted):
+# Assets.car for macOS 11+, AppIcon.icns (up to 1024 px) for older readers.
+# Needs the Xcode 26 toolchain to read the .icon bundle.
+xcrun actool "$PROJECT_DIR/assets/AppIcon.icon" --compile "$CONTENTS/Resources" \
+  --platform macosx --minimum-deployment-target 14.0 --app-icon AppIcon \
+  --standalone-icon-behavior all \
+  --output-partial-info-plist "$(mktemp -t vlow-icon-plist)" >/dev/null
 cp -R "$PROJECT_DIR/assets/menubar" "$CONTENTS/Resources/menubar"
 cp "$PROJECT_DIR/dist/libVlowGlass.dylib" "$CONTENTS/Frameworks/libVlowGlass.dylib"
 
@@ -168,6 +174,8 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <key>CFBundleDisplayName</key>
     <string>vlow</string>
     <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
