@@ -42,7 +42,9 @@ and write it to `~/.cache/huggingface/token` (mode 600).
 
 ## AssemblyAI
 
-Needed for the hold-to-stream gesture and for the cloud and auto backends.
+Needed for the cloud and auto backends, and for the hold-to-stream gesture
+unless Parakeet is the on-device model (it streams on this Mac, see
+[usage](usage.md)).
 Set the key in Settings, or as `ASSEMBLYAI_API_KEY` in `.env` /
 `~/.config/vlow/.env`.
 

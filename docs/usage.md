@@ -84,7 +84,7 @@ push-to-talk streaming while vlow runs.
 
 | Gesture | Action |
 |---|---|
-| Hold the hotkey | Live AssemblyAI streaming with progressive paste. Release to stop. |
+| Hold the hotkey | Live streaming with progressive paste: on-device with Parakeet, otherwise AssemblyAI (see the table above). Release to stop. |
 | Re-paste shortcut | Paste the last transcript again. |
 
 ## Where the text lands
@@ -170,7 +170,8 @@ vlow                      # run the menubar app
 vlow test                 # record 4s from the mic, print the transcript
 vlow test 8               # ... for 8 seconds
 vlow transcribe talk.m4a  # transcribe a file to stdout
-vlow status               # is vlow running, and what did it last say
+vlow status               # is vlow running (every running copy), and what did it last say
+vlow selftest             # check this install can load everything it needs
 vlow logs                 # follow the log (Ctrl-C to stop)
 vlow start|stop|restart   # steer the background vlow
 vlow uninstall            # remove vlow from this Mac (see Uninstall)
@@ -261,6 +262,7 @@ Turn on **Settings → On this Mac → Show a board in vinea**, or:
 vlow board connect          # create the board (<you>/<this Mac's name>/vlow) and fill it
 vlow board                  # is one connected, and its link
 vlow board disconnect       # stop feeding it; the board stays in vinea
+vlow board feed             # feed it once now, without waiting for the app
 vlow status --json          # the same data, for scripts
 ```
 

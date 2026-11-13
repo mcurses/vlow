@@ -1,5 +1,8 @@
 # vlow vs. the 2026 dictation market
 
+> Historical snapshot from September 2026, not maintained. Products, models and
+> vlow itself have changed since.
+
 Research date: 2026-09-11. vlow state: v0.1.0 released 2026-09-10, 2 GitHub stars, no
 LICENSE file. Three raw research reports sit next to this file (`oss-research.md`,
 `commercial-research.md`, `gap-research.md`); every claim below is sourced there.

@@ -77,7 +77,8 @@ which mlx-whisper declares but never imports at runtime), compiles
 `-m vlow`, so TCC sees `vlow` rather than `python` — adds the icons and
 `libVlowGlass.dylib`, signs everything, runs an import smoke test from inside
 the bundle, and wraps it in a DMG. About 90 s on an M-series Mac; ~600 MB
-unpacked, ~240 MB as a DMG.
+unpacked, ~290 MB as a DMG (0.3.1). `vlow selftest --bundled` is that smoke
+test; run `vlow selftest` against any install.
 
 Signing defaults to ad-hoc. For a Developer ID build set
 `VLOW_SIGN_IDENTITY="Developer ID Application: …"` (which adds the hardened
@@ -127,6 +128,9 @@ those secrets it publishes the release and bumps the cask itself.
 ```
 src/vlow/
 ├── __main__.py        CLI entry: the menubar app and every `vlow <subcommand>`
+├── single.py          the lock that keeps one menubar vlow per user
+├── instances.py       lists running menubar vlows (older copies without the lock)
+├── describe.py        the words menu, notification and hold gesture use for the current setup
 ├── app.py             rumps.App, state machine, menubar items, permission prompt
 ├── audio.py           sounddevice InputStream → numpy float32 16 kHz mono; file decoding
 ├── transcribe.py      backend dispatcher (VLOW_BACKEND, VLOW_LOCAL_MODEL)
@@ -143,6 +147,8 @@ src/vlow/
 ├── meum.py            paste into the meum tab a dictation started in (control socket)
 ├── replay.py          pynput global shortcut → re-paste last text
 ├── recordings.py      the last three recordings + transcripts, pending/ queue files
+├── history.py         one line per dictation (no text) for status --json and the board
+├── board.py           the vinea board: connect, disconnect, feed (definition in board.json)
 ├── resources.py       finds icons / dylib / .env in both the checkout and the .app
 ├── config.py          config.toml + .env loading, env mirroring
 ├── settings.py        settings schema, validation, TOML writer, first-run seeding
@@ -150,6 +156,7 @@ src/vlow/
 ├── login_item.py      the LaunchAgent behind "Start vlow at login"
 ├── service.py         `vlow start|stop|restart|status|logs` over that agent
 ├── cli_link.py        the ~/.local/bin/vlow symlink that puts the CLI on PATH
+├── uninstall.py       `vlow uninstall`: login agent, CLI link, optionally data
 ├── local_models.py    on-device model registry, status + download with progress
 ├── diag.py            signal stack dumps, power logging, watchdog
 └── updater.py         GitHub Releases check, DMG download, in-place swap, relaunch
@@ -158,11 +165,13 @@ native/
 ├── VlowSettings.swift SwiftUI Settings window   ─┴→ dist/libVlowGlass.dylib
 └── launcher.c         vlow.app main executable: embeds libpython, runs -m vlow
 scripts/
+├── release.sh          one signed, notarized release from this Mac (see Releasing)
 ├── build-release.sh    self-contained vlow.app + DMG (what CI ships)
 ├── build-app-bundle.sh thin launchd wrapper around the local .venv
 ├── build-glass.sh      the SwiftUI modules → dist/libVlowGlass.dylib
 ├── gen-menubar-icons.py SF Symbol renders for the menubar states
 ├── dev-install.sh      run this checkout under launchd, the way an install runs
 ├── dev-uninstall.sh    undo that
+├── make-dev-signing-cert.sh a local signing identity so permissions survive rebuilds
 └── entitlements.plist  hardened-runtime entitlements for signed builds
 ```
