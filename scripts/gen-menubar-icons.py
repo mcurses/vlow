@@ -4,7 +4,8 @@ Run: uv run python scripts/gen-menubar-icons.py
 Outputs 80x80 PNGs (rumps scales them to 20pt in the status bar):
   mark.png     idle          (template)  vlow's mark, from mark.svg
   mark-dim.png model loading (template, 40% alpha)
-  mark-red.png recording     (color, system red)
+  mark-recording.png recording (color, vlow's purple: between the app icon's
+               magenta and lavender, ~3.5:1 on light and dark menu bars)
   waveform.png transcribing  (template)  SF Symbol
   warn.png     warmup failed (template)  SF Symbol
 """
@@ -102,7 +103,10 @@ def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     render_mark("mark.png")
     render_mark("mark-dim.png", alpha=0.4)
-    render_mark("mark-red.png", color=NSColor.systemRedColor())
+    render_mark(
+        "mark-recording.png",
+        color=NSColor.colorWithCalibratedRed_green_blue_alpha_(179 / 255, 97 / 255, 161 / 255, 1.0),
+    )
     render("waveform", "waveform.png")
     render("exclamationmark.triangle.fill", "warn.png")
 

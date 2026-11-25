@@ -153,12 +153,12 @@ LEVEL_PUSH_INTERVAL_SEC = 1 / 29
 
 # Menubar status icons (SF Symbol renders, see scripts/gen-menubar-icons.py).
 # key → (filename, is_template). Template icons adapt to menubar appearance;
-# the recording icon stays system-red.
+# the recording icon is vlow's purple, one colour that reads on both.
 _ICON_DIR = menubar_icon_dir()
 _STATUS_ICONS = {
     "loading": ("mark-dim.png", True),
     "idle": ("mark.png", True),
-    "recording": ("mark-red.png", False),
+    "recording": ("mark-recording.png", False),
     "busy": ("waveform.png", True),
     "error": ("warn.png", True),
 }
