@@ -9,6 +9,7 @@ build/
 .python-version
 .claude/*
 !.claude/skills/
+.claude/skills/repo-archive/
 .env
 .env.*
 !.env.example

@@ -177,7 +177,8 @@ vlow start|stop|restart   # steer the background vlow
 vlow uninstall            # remove vlow from this Mac (see Uninstall)
 ```
 
-Only one vlow runs at a time: a second copy refuses to start. An older copy
+Only one vlow runs at a time: a second copy refuses to start and names the
+running one with its pid. An older copy
 from before that rule (a source checkout, an earlier release) can still run
 beside a new one. `vlow status` lists every running copy with its pid and path.
 While another copy runs, vlow leaves the `vlow` command and the login item
@@ -218,9 +219,6 @@ configuration for that one run without touching `config.toml`. Transcripts
 go to stdout and progress to stderr, so piping gives you the text alone.
 
 Set `VLOW_DEBUG=1` to print hotkey diagnostics while the app runs.
-
-Only one menubar vlow runs at a time. A bare `vlow` while one is running
-says so, with its pid, instead of starting a second copy.
 
 ## Recovery — the last three recordings are always on disk
 

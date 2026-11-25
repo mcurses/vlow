@@ -26,7 +26,7 @@ DEFAULTS: dict = {
     "repaste_hotkey": "",  # pynput spec, e.g. "<ctrl>+<cmd>+v"; empty = off
     "paste_to_origin_app": True,  # batch mode: paste into the app that was frontmost at start
     "return_focus_after_paste": True,  # ... and then go back to where the user is now
-    "hold_to_stream": True,  # toggle mode: holding the hotkey streams live via AssemblyAI
+    "hold_to_stream": True,  # toggle mode: holding the hotkey streams live (Parakeet on-device, else AssemblyAI)
     "tap_to_record": "double",  # toggle mode: "double" or "single" tap starts and stops
     "stream_to_start_tab": False,  # meum: a held stream keeps feeding the tab it started in
     "backend": "mlx",

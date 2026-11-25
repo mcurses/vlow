@@ -24,15 +24,16 @@ happen:
 ## Common problems
 
 **The double-tap does nothing.** Run with `VLOW_DEBUG=1`. If hotkey presses
-print but no callback fires, your gap is over the 350 ms threshold — tap
-faster, or raise `threshold_sec` in `src/vlow/hotkey.py`. If the presses
+print but no callback fires, your gap is over the 350 ms threshold. Switch
+**Settings → Start and stop with** to a single tap, or tap faster (the
+threshold is `dt_threshold` in `src/vlow/hotkey.py`). If the presses
 don't print at all, Accessibility isn't actually active for the running
 executable; re-check it as above, then relaunch.
 
 **Stuck in "Recording" forever.** Use the **Stop & Transcribe** menubar item.
 If the menu is unresponsive, Quit and restart — the in-flight buffer is lost,
 but the audio is still on disk (see
-[Recovery](usage.md#recovery--the-last-recording-is-always-on-disk)).
+[Recovery](usage.md#recovery--the-last-three-recordings-are-always-on-disk)).
 
 **Empty transcript, or just "Thank you."** Whisper hallucinates that string
 on near-silent audio. Confirm the mic is reaching the recorder with
