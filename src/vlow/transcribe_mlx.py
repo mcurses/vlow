@@ -53,7 +53,7 @@ def transcribe(audio: np.ndarray) -> str:
         raise ModelNotDownloaded(WHISPER)
     # Anti-repetition-loop settings. Whisper's autoregressive decoder is prone to
     # falling into "Das ist die Situation. Das ist die Situation. …" style loops,
-    # especially on German/mixed-language audio with thinking pauses. The defaults
+    # especially on mixed-language audio with thinking pauses. The defaults
     # let one bad 30s window poison every following window via the prompt feedback.
     kwargs = {
         "path_or_hf_repo": WHISPER.repo,

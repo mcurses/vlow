@@ -31,10 +31,10 @@ when you click **Download…** — vlow never pulls gigabytes in the background.
 If the selected model is missing when it is needed, vlow shows the warning
 icon, posts a notification and opens Settings.
 
-| Model | Weights | Size | Languages | Speed | Mixed German/English |
+| Model | Weights | Size | Languages | Speed | Mixing languages |
 |---|---|---|---|---|---|
-| **Whisper large-v3** (default) | `mlx-community/whisper-large-v3-mlx` | ~3 GB | 99 | ~6–10× realtime | Weak. Whisper commits to one language per 30 s window, so English terms inside German speech get mangled or translated. Best for monolingual dictation. |
-| **Parakeet TDT 0.6B v3** | `mlx-community/parakeet-tdt-0.6b-v3` | ~2.5 GB | 25 (European incl. de/en) | ~25× realtime | Good. No language token, so it transcribes what it hears. No prompt biasing, so known words are fixed up afterwards. |
+| **Whisper large-v3** (default) | `mlx-community/whisper-large-v3-mlx` | ~3 GB | 99 | ~6–10× realtime | Weak. Whisper commits to one language per 30 s window, so words from a second language get mangled or translated (tested with English terms inside German speech). Best for dictation in one language. |
+| **Parakeet TDT 0.6B v3** | `mlx-community/parakeet-tdt-0.6b-v3` | ~2.5 GB | 25 (European) | ~25× realtime | Good. No language token, so it transcribes what it hears. No prompt biasing, so known words are fixed up afterwards. |
 
 Unauthenticated Hugging Face downloads are rate-limited. If it crawls,
 generate a token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)
@@ -55,7 +55,8 @@ order; the hold gesture streams through Universal-3.5 Pro Realtime.
 
 ### Where your audio goes, and how long it stays
 
-- **Region:** EU by default. AssemblyAI's EU servers (Dublin) process and
+- **Region:** EU by default, for data residency: the EU's data-protection
+  rules apply wherever you are. AssemblyAI's EU servers (Dublin) process and
   store the audio and text, for recordings and for streaming alike. Set
   `aai_region = "us"` to use the US servers instead.
 - **Recordings are deleted at AssemblyAI** right after vlow has the text,

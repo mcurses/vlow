@@ -40,8 +40,8 @@ MODELS: dict[str, LocalModel] = {
             weight_glob="weights.*",
             module="transcribe_mlx",
             blurb=(
-                "99 languages, the safer pick for monolingual German. Commits to one "
-                "language per 30-second window, so mixed German/English suffers."
+                "99 languages, the safer pick for speech in one language. Commits to "
+                "one language per 30-second window, so mixing languages suffers."
             ),
         ),
         LocalModel(
@@ -52,8 +52,9 @@ MODELS: dict[str, LocalModel] = {
             weight_glob="model.safetensors",
             module="transcribe_parakeet",
             blurb=(
-                "25 European languages, several times faster, and better on mixed "
-                "German/English. No prompt biasing: known words are matched after the fact."
+                "25 European languages, several times faster, and better when you mix "
+                "languages within a sentence. No prompt biasing: known words are matched "
+                "after the fact."
             ),
         ),
     )

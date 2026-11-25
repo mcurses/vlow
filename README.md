@@ -45,8 +45,9 @@ you were.
 
 - **Two on-device models.** Whisper large-v3 for accuracy in a single
   language. Parakeet TDT v3 for speed (about 25× realtime, so a minute of
-  speech takes two or three seconds) and for mixed German/English, which
-  Whisper handles badly because it picks one language per 30-second window.
+  speech takes two or three seconds) and for mixing languages within a
+  sentence, which Whisper handles badly because it picks one language per
+  30-second window.
 - **Known words.** A list of names and jargon that biases every backend: a
   prompt for Whisper, key terms for AssemblyAI, fuzzy post-correction for
   Parakeet.

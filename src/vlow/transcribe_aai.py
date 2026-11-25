@@ -7,8 +7,8 @@ import numpy as np
 
 from .config import AAI_REGIONS, aai_keep_remote, aai_region, known_words
 
-# Universal-3.5 Pro handles mid-sentence code-switching (18 languages incl.
-# de/en) natively once language_detection is on; universal-2 is the fallback.
+# Universal-3.5 Pro handles mid-sentence code-switching (18 languages)
+# natively once language_detection is on; universal-2 is the fallback.
 MODELS = ["universal-3-5-pro", "universal-2"]
 MIN_SAMPLES = 1600
 SAMPLE_RATE = 16000

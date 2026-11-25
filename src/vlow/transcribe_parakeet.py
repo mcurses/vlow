@@ -2,7 +2,7 @@
 
 Parakeet is a Conformer/TDT model rather than an encoder-decoder like Whisper:
 several times faster on Apple Silicon, 25 European languages, no per-window
-language token (so mixed German/English fares better), but also no
+language token (so speech that mixes languages fares better), but also no
 initial_prompt — known words are corrected after the fact instead.
 
 Everything that touches the model runs on one dedicated worker thread. MLX
