@@ -72,7 +72,9 @@ vlow transcribe interview.m4a > interview.txt
 ```
 
 `vlow transcribe` takes anything ffmpeg can read, several files at a time, and
-uses the same backend and known words as dictation. The same command also
+uses the same backend and known words as dictation. For meetings,
+`--speakers` writes Markdown with who said what and when
+([Usage](docs/usage.md#meetings-who-said-what-when)). The same command also
 controls the running app: `vlow status`, `vlow logs`, `vlow restart`. On first
 launch vlow links itself into `~/.local/bin`, so no sudo is needed; see
 [Usage](docs/usage.md#getting-vlow-on-your-path) if that folder isn't on your

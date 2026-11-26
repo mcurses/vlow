@@ -218,6 +218,38 @@ biasing as dictation does; `--backend` and `--model` override the
 configuration for that one run without touching `config.toml`. Transcripts
 go to stdout and progress to stderr, so piping gives you the text alone.
 
+### Meetings: who said what, when
+
+With `--speakers`, `vlow transcribe` labels the speakers and writes Markdown:
+one `### Speaker A` heading per change of speaker, one `- [mm:ss] text` line
+per utterance. This always uses AssemblyAI (it needs your key), whatever
+backend dictation uses.
+
+```bash
+vlow transcribe --speakers call.m4a > call.md
+vlow transcribe --speakers --out-dir transcripts/ mon.m4a tue.m4a   # transcripts/mon.md, transcripts/tue.md
+vlow transcribe --name-speakers "Anna,Ben" --language de review.m4a
+```
+
+| Flag | What it does |
+|---|---|
+| `--speakers` | Label who speaks when (diarization). |
+| `--name-speakers [NAMES]` | Also put names to the labels, from what is said ("this is Ben"). Optional comma-separated hints. Implies `--speakers`. |
+| `--language CODE` | Pin the language instead of detecting it. |
+| `--keyterms TERMS` | Comma-separated extra terms for this run, on top of `known_words`. |
+| `--out-dir DIR` | Write `<file name>.md` per file into `DIR`. |
+
+What leaves your Mac, all in the region set by `aai_region` (EU by default):
+
+- The audio file goes to AssemblyAI's transcription API, as with dictation.
+- Only with `--name-speakers`: AssemblyAI's LLM gateway reads that transcript
+  to name the speakers. It is a second service at AssemblyAI; nothing new is
+  uploaded.
+- After the Markdown is written (or the run fails), vlow deletes the
+  transcript at AssemblyAI, and the uploaded audio and the naming result go
+  with it, unless `aai_keep_remote` is set. If the delete fails, vlow prints
+  the transcript id so you can delete it by hand.
+
 Set `VLOW_DEBUG=1` to print hotkey diagnostics while the app runs.
 
 ## Recovery — the last three recordings are always on disk

@@ -3,6 +3,7 @@
     vlow                    run the menubar app (what the .app bundle does)
     vlow test [SECONDS]     record from the mic and print the transcript
     vlow transcribe FILE…   transcribe audio files and print the transcript
+                            (--speakers: Markdown with who said what, when)
     vlow selftest           check this install can load everything it needs
     vlow start|stop|restart control the background vlow (launchd)
     vlow status|logs        is it running, and what has it been saying
@@ -101,6 +102,64 @@ def transcribe_files(paths: list[str], out_path: str | None = None) -> int:
         print(f"[vlow] wrote {out_path}", file=sys.stderr)
     else:
         sys.stdout.write(result)
+    return 1 if failed else 0
+
+
+def transcribe_speakers(args) -> int:
+    """`vlow transcribe --speakers`: Markdown per file to --out-dir, --output
+    or stdout. Progress and errors go to stderr."""
+    from pathlib import Path
+
+    from .transcribe_speakers import transcribe_file
+
+    def split(s: str | None) -> list[str]:
+        return [t.strip() for t in (s or "").split(",") if t.strip()]
+
+    if args.out_dir and args.output:
+        print("vlow: use either --out-dir or --output", file=sys.stderr)
+        return 2
+    out_dir = Path(args.out_dir).expanduser() if args.out_dir else None
+    if out_dir:
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+    docs: list[str] = []
+    failed = 0
+    for f in args.files:
+        src = Path(f).expanduser()
+        if not src.is_file():
+            print(f"vlow: no such file: {src}", file=sys.stderr)
+            failed += 1
+            continue
+        try:
+            # delete_remote reports on stdout (the app's log); here stdout is
+            # the transcript.
+            with contextlib.redirect_stdout(sys.stderr):
+                md = transcribe_file(
+                    src.resolve(),
+                    language=args.language,
+                    extra_terms=split(args.keyterms),
+                    name_speakers=args.name_speakers is not None,
+                    speaker_hints=split(args.name_speakers),
+                )
+        except Exception as e:
+            print(f"vlow: {src.name}: {e}", file=sys.stderr)
+            failed += 1
+            continue
+        if out_dir:
+            # Only the file's own name: never a path taken from the input.
+            dest = out_dir / (Path(src.name).stem + ".md")
+            dest.write_text(md, encoding="utf-8")
+            print(f"[vlow] wrote {dest}", file=sys.stderr)
+        else:
+            docs.append(md)
+
+    if docs:
+        result = "\n".join(docs)
+        if args.output:
+            Path(args.output).expanduser().write_text(result, encoding="utf-8")
+            print(f"[vlow] wrote {args.output}", file=sys.stderr)
+        else:
+            sys.stdout.write(result)
     return 1 if failed else 0
 
 
@@ -283,6 +342,25 @@ def _parser() -> argparse.ArgumentParser:
     tr = sub.add_parser("transcribe", help="transcribe audio files")
     tr.add_argument("files", nargs="+", metavar="FILE", help="any format ffmpeg can decode")
     tr.add_argument("-o", "--output", metavar="PATH", help="write to a file instead of stdout")
+    sp = tr.add_argument_group(
+        "speakers",
+        "Meetings and calls: Markdown with one heading per speaker and [mm:ss] "
+        "timestamps. Uses AssemblyAI whatever the configured backend; the "
+        "transcript is deleted there afterwards unless you keep remote copies.",
+    )
+    sp.add_argument("--speakers", action="store_true", help="label who speaks when")
+    sp.add_argument(
+        "--name-speakers",
+        nargs="?",
+        const="",
+        metavar="NAMES",
+        help="also put names to the speakers (implies --speakers). This sends the "
+        "transcript to AssemblyAI's LLM gateway in the same region; it is deleted "
+        "with the transcript. NAMES: optional comma-separated hints",
+    )
+    sp.add_argument("--language", metavar="CODE", help="pin the language (e.g. en, de) instead of detecting it")
+    sp.add_argument("--keyterms", metavar="TERMS", default="", help="comma-separated extra terms for this run, on top of known_words")
+    sp.add_argument("--out-dir", metavar="DIR", help="write <file name>.md per file into DIR")
     for q in (test, tr):
         q.add_argument(
             "--backend",
@@ -339,6 +417,11 @@ def main() -> None:
         _override_backend(args.backend, args.model)
         test_record(args.seconds)
     elif args.command == "transcribe":
+        speakers = args.speakers or args.name_speakers is not None
+        if speakers:
+            sys.exit(transcribe_speakers(args))
+        if args.language or args.keyterms or args.out_dir:
+            sys.exit("vlow: --language, --keyterms and --out-dir go with --speakers")
         _override_backend(args.backend, args.model)
         sys.exit(transcribe_files(args.files, args.output))
     else:
