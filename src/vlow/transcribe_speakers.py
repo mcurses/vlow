@@ -9,8 +9,9 @@ Data flows, both in the configured region (EU by default):
 - only with --name-speakers, AssemblyAI's LLM gateway is asked to put names to
   the speaker labels from what is said. It reads the transcript that is
   already there; nothing new is uploaded.
-Unless keep_remote is set, the transcript is deleted at AssemblyAI after the
-Markdown is written, also when the run fails. The uploaded audio and the
+Unless keep_remote is set, the transcript is deleted at AssemblyAI as soon as
+the Markdown text is built (before the caller writes it), also when the run
+fails. The uploaded audio and the
 naming result go with it.
 """
 

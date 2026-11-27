@@ -418,6 +418,11 @@ def main() -> None:
         test_record(args.seconds)
     elif args.command == "transcribe":
         speakers = args.speakers or args.name_speakers is not None
+        if speakers and ((args.backend and args.backend != "assemblyai") or args.model):
+            sys.exit(
+                "vlow: --speakers needs AssemblyAI, so the file would be uploaded; "
+                "drop --backend/--model to do that."
+            )
         if speakers:
             sys.exit(transcribe_speakers(args))
         if args.language or args.keyterms or args.out_dir:

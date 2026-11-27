@@ -72,6 +72,17 @@ def test_speaker_flags_need_speakers(monkeypatch):
     assert "go with --speakers" in str(e.value.code)
 
 
+@pytest.mark.parametrize("extra", [["--backend", "mlx"], ["--backend", "auto"], ["--model", "parakeet-tdt-0.6b-v3"]])
+def test_speakers_refuse_a_local_backend(monkeypatch, extra):
+    """Naming a local backend means the audio stays on the Mac: no upload."""
+    _quiet_start(monkeypatch)
+    monkeypatch.setattr(cli, "transcribe_speakers", lambda a: pytest.fail("would upload"))
+    monkeypatch.setattr(sys, "argv", ["vlow", "transcribe", "a.wav", "--speakers", *extra])
+    with pytest.raises(SystemExit) as e:
+        cli.main()
+    assert "needs AssemblyAI" in str(e.value.code)
+
+
 def test_out_dir_uses_only_the_file_name(monkeypatch, tmp_path):
     src = tmp_path / "in" / "meet.m4a"
     src.parent.mkdir()

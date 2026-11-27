@@ -128,7 +128,7 @@ example "Double-tap Fn / Globe to record · hold to stream" and "⌥ Return
 twice while recording: paste and send". "hold to stream" only appears when
 holding can stream right now. The next line names the backend.
 
-The icon reflects state: vlow's mark idle, dimmed while loading, red while recording,
+The icon reflects state: vlow's mark idle, dimmed while loading, purple while recording,
 waveform transcribing, warning triangle error. The menu's top line and the
 icon's tooltip say the same in words, and for the warning triangle they name
 the reason ("Parakeet TDT 0.6B v3 not downloaded: Settings → On-device
@@ -245,9 +245,10 @@ What leaves your Mac, all in the region set by `aai_region` (EU by default):
 - Only with `--name-speakers`: AssemblyAI's LLM gateway reads that transcript
   to name the speakers. It is a second service at AssemblyAI; nothing new is
   uploaded.
-- After the Markdown is written (or the run fails), vlow deletes the
-  transcript at AssemblyAI, and the uploaded audio and the naming result go
-  with it, unless `aai_keep_remote` is set. If the delete fails, vlow prints
+- As soon as the transcript has come back (or the run fails), vlow deletes
+  it at AssemblyAI, before writing the Markdown; the uploaded audio and the
+  naming result go with it, unless `aai_keep_remote` is set. If writing the
+  file then fails, run it again: the audio is still on your Mac. If the delete fails, vlow prints
   the transcript id so you can delete it by hand.
 
 Set `VLOW_DEBUG=1` to print hotkey diagnostics while the app runs.
