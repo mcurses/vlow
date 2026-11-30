@@ -25,3 +25,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vlow"]
+
+[tool.uv]
+# Build the venv on a uv-managed interpreter. A Homebrew python@3.x can be
+# removed or bumped by `brew upgrade`, which leaves the venv, the `vlow`
+# command and the thin app bundle pointing at a binary that is gone.
+python-preference = "only-managed"
