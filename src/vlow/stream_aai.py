@@ -60,6 +60,9 @@ class StreamingSession:
                 "No AssemblyAI API key: add yours in Settings → AssemblyAI, or pick Parakeet to stream on this Mac."
             )
 
+        from .audio import ensure_usable
+        ensure_usable()  # before connecting: a stuck mic must not leave a session open
+
         from .config import AAI_REGIONS, aai_region
         # Streaming keeps nothing to delete (AssemblyAI retains no streaming
         # audio or text for accounts opted out of training); the region still
@@ -79,8 +82,8 @@ class StreamingSession:
         self._client.connect(StreamingParameters(**params))
 
         # Re-scan so a freshly-connected mic (BT headset etc.) is reachable.
-        from .audio import refresh_devices
-        refresh_devices()
+        from .audio import prepare_input
+        prepare_input()
 
         # Audio capture → queue. dtype=int16 because AAI wants raw PCM16.
         self._stream = sd.InputStream(
@@ -151,11 +154,10 @@ class StreamingSession:
         # immediately (in case disconnect hangs); sentinel-close the generator;
         # then terminate the SDK session (which flushes finals).
         if self._stream is not None:
-            try:
-                self._stream.stop()
-                self._stream.close()
-            finally:
-                self._stream = None
+            from .audio import close_stream
+
+            stream, self._stream = self._stream, None
+            close_stream(stream)  # gives up on a hung close; the audio is kept below
 
         # Persist before any network work — even a hung disconnect can't lose
         # the audio now.

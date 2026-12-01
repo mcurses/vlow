@@ -15,17 +15,98 @@ SAMPLE_RATE = 16000
 # or a stream handle takes this lock.
 _pa_lock = threading.RLock()
 
+# Closing a stream normally takes ~110ms. CoreAudio can deadlock inside the
+# close (seen when the input device changes at the wrong moment): the call
+# never returns and the thread that made it is lost. So streams are closed on
+# a helper thread, and whoever waits gives up after STOP_TIMEOUT. The audio
+# captured so far is already in memory and is kept.
+STOP_TIMEOUT = 5.0
+# How long a start waits for the lock before treating the audio system as
+# stuck. Never block the caller (often the main thread) indefinitely.
+LOCK_TIMEOUT = 5.0
+STUCK_MESSAGE = (
+    "The Mac's audio system stopped responding while closing the microphone. "
+    "Your last recording was kept. Quit vlow and open it again to record."
+)
+
+_stuck = False  # once a close has hung, PortAudio is not touched again
+
+
+class AudioStuck(RuntimeError):
+    """The audio system hung in an earlier close; a new stream cannot open
+    until vlow is restarted."""
+
+
+def is_stuck() -> bool:
+    return _stuck
+
+
+def _mark_stuck(what: str) -> None:
+    global _stuck
+    _stuck = True
+    print(f"[audio] {what} did not return within {STOP_TIMEOUT:.0f}s; "
+          "audio system marked stuck", flush=True)
+
+
+def ensure_usable() -> None:
+    """Raise AudioStuck if an earlier close hung."""
+    if _stuck:
+        raise AudioStuck(STUCK_MESSAGE)
+
+
+def close_stream(stream, timeout: float | None = None) -> bool:
+    """Stop and close a sounddevice stream without risking the caller.
+
+    Runs on a helper thread under _pa_lock. Returns True when the stream is
+    closed, False when the close hung (the helper thread is then abandoned and
+    the audio system is marked stuck). An error raised by the close itself is
+    re-raised here."""
+    timeout = STOP_TIMEOUT if timeout is None else timeout
+    done = threading.Event()
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            with _pa_lock:
+                stream.stop()
+                stream.close()
+        except BaseException as e:
+            errors.append(e)
+        finally:
+            done.set()
+
+    threading.Thread(target=run, name="vlow-audio-close", daemon=True).start()
+    if not done.wait(timeout):
+        _mark_stuck("closing the microphone")
+        return False
+    if errors:
+        raise errors[0]
+    return True
+
 
 def refresh_devices() -> None:
     """Re-init PortAudio so newly-attached devices (e.g. just-connected
     Bluetooth headsets) show up. sounddevice's device list is otherwise
-    a snapshot taken at first import."""
-    with _pa_lock:
-        try:
-            sd._terminate()
-            sd._initialize()
-        except Exception as e:
-            print(f"[audio] refresh failed: {e}", flush=True)
+    a snapshot taken at first import. Does nothing when the audio system is
+    stuck or its lock cannot be had in time."""
+    if _stuck:
+        return
+    if not _pa_lock.acquire(timeout=LOCK_TIMEOUT):
+        print("[audio] refresh skipped: audio lock busy", flush=True)
+        return
+    try:
+        sd._terminate()
+        sd._initialize()
+    except Exception as e:
+        print(f"[audio] refresh failed: {e}", flush=True)
+    finally:
+        _pa_lock.release()
+
+
+def prepare_input() -> None:
+    """Before opening an input stream: refuse if stuck, else re-scan devices."""
+    ensure_usable()
+    refresh_devices()
 
 
 def list_input_devices() -> list[dict]:
@@ -33,7 +114,10 @@ def list_input_devices() -> list[dict]:
 
     Each entry: {'index': int, 'name': str, 'is_default': bool}.
     Calls refresh_devices() first so a freshly-plugged mic shows up.
+    Empty when the audio system is stuck (querying it could hang too).
     """
+    if _stuck:
+        return []
     refresh_devices()
     try:
         default_in = sd.default.device[0]
@@ -52,6 +136,8 @@ def list_input_devices() -> list[dict]:
 
 def default_input_name() -> str:
     """Best-effort human-readable name for the current default input."""
+    if _stuck:
+        return "unknown"
     try:
         return sd.query_devices(kind="input")["name"]
     except Exception:
@@ -78,7 +164,10 @@ class Recorder:
         # Re-scan first so the BT mic that connected after launch is usable.
         # Held across the open: a concurrent stop() must finish closing before
         # refresh_devices() can terminate PortAudio.
-        with _pa_lock:
+        ensure_usable()
+        if not _pa_lock.acquire(timeout=LOCK_TIMEOUT):
+            raise AudioStuck(STUCK_MESSAGE)
+        try:
             refresh_devices()
             self._chunks = []
             self._stream = sd.InputStream(
@@ -89,6 +178,8 @@ class Recorder:
                 device=self._device,
             )
             self._stream.start()
+        finally:
+            _pa_lock.release()
 
     def _cb(self, indata, frames, time_info, status) -> None:
         self._chunks.append(indata.copy())
@@ -110,15 +201,9 @@ class Recorder:
     def stop(self) -> np.ndarray:
         if self._stream is None:
             return np.zeros(0, dtype=np.float32)
-        with _pa_lock:
-            try:
-                self._stream.stop()
-                self._stream.close()
-            finally:
-                self._stream = None
-        if not self._chunks:
-            return np.zeros(0, dtype=np.float32)
-        return np.concatenate(self._chunks).flatten().astype(np.float32)
+        stream, self._stream = self._stream, None
+        close_stream(stream)  # a hang returns after STOP_TIMEOUT; the audio stays
+        return self.snapshot()
 
 
 def load_file(path: str | Path) -> np.ndarray:

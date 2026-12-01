@@ -35,6 +35,13 @@ If the menu is unresponsive, Quit and restart — the in-flight buffer is lost,
 but the audio is still on disk (see
 [Recovery](usage.md#recovery--the-last-three-recordings-are-always-on-disk)).
 
+**"vlow needs a restart" after a recording.** macOS's audio system stopped
+responding while vlow closed the microphone. This can happen when the input
+device changes at that moment, such as a Bluetooth headset connecting or
+dropping. vlow waits up to five seconds, then gives up on the close and
+transcribes what it recorded, so nothing is lost. The microphone can't be
+opened again in that run: quit vlow and open it again.
+
 **Empty transcript, or just "Thank you."** Whisper hallucinates that string
 on near-silent audio. Confirm the mic is reaching the recorder with
 `vlow test` and watch the reported captured duration.

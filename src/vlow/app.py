@@ -19,6 +19,7 @@ from ApplicationServices import (
 )
 from Foundation import NSOperationQueue
 
+from . import audio as _audio
 from .audio import Recorder, default_input_name, list_input_devices, refresh_devices
 from . import settings as settings_mod
 from . import cli_link, describe, history, local_models, login_item, updater
@@ -105,6 +106,18 @@ def _notify_silent() -> None:
         "Check System Settings → Privacy & Security → Microphone, "
         "and the Input Device in vlow's menu.",
     )
+
+
+_stuck_notified = False
+
+
+def _notify_if_audio_stuck() -> None:
+    """Once per run: the microphone close hung, so vlow needs a restart."""
+    global _stuck_notified
+    if _audio.is_stuck() and not _stuck_notified:
+        _stuck_notified = True
+        _log("audio system stuck after a hung microphone close; restart vlow to record again")
+        rumps.notification("vlow needs a restart", "Your recording was kept.", _audio.STUCK_MESSAGE)
 
 
 def request_accessibility() -> bool:
@@ -1113,6 +1126,7 @@ class VlowApp(rumps.App):
         try:
             if session is not None:
                 text = session.stop()  # late finals fire via on_final during this
+                _notify_if_audio_stuck()
                 save_transcript(getattr(session, "recording_path", None), text)
                 pcm = np.frombuffer(session.snapshot_pcm16(), dtype=np.int16)
                 seconds = pcm.size / 16000
@@ -1309,6 +1323,7 @@ class VlowApp(rumps.App):
             traceback.print_exc()
             sys.stderr.flush()
             return
+        _notify_if_audio_stuck()
         if audio.size == 0 or _is_silent(audio):
             _log(f"nothing captured ({audio.size / 16000:.1f}s, silent) — not queueing")
             on_main_thread(lambda: (self._sync_overlay(), self._refresh_status_icon()))

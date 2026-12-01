@@ -125,9 +125,9 @@ class StreamingSession:
         # here rather than as silence after the user has started talking.
         backend.submit_to_worker(backend.load_model).result()
 
-        from .audio import refresh_devices
+        from .audio import prepare_input
 
-        refresh_devices()
+        prepare_input()
         self._future = backend.submit_to_worker(self._run)
         self._stream = sd.InputStream(
             samplerate=SAMPLE_RATE,
@@ -310,11 +310,10 @@ class StreamingSession:
 
     def stop(self) -> str:
         if self._stream is not None:
-            try:
-                self._stream.stop()
-                self._stream.close()
-            finally:
-                self._stream = None
+            from .audio import close_stream
+
+            stream, self._stream = self._stream, None
+            close_stream(stream)  # gives up on a hung close; the audio is kept below
 
         # Persist before waiting on the decoder, so even a wedged session
         # can't lose the audio.
