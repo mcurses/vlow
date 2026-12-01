@@ -14,6 +14,7 @@ default; Right Option, Left Option and Right Command are the alternatives.
 | Gesture | Action |
 |---|---|
 | Hotkey × 2 (within 350 ms) | Start recording. Double-tap again to stop; the recording is queued, transcribed and pasted once. |
+| Hotkey × 3 | Record a [meeting](#meetings-in-the-room): the third tap turns the recording the double tap just started into one. |
 | Hold the hotkey | Live streaming. Text pastes into the focused app as you speak. Release to stop. |
 | Option + Return × 2, while recording | Stop, and press Return once the text is pasted: the message is sent. |
 | Re-paste shortcut | Paste the last transcript again. Off until you set one in Settings. |
@@ -148,6 +149,7 @@ If the hotkey misfires, the dropdown has reliable fallbacks:
 - **Discard Recording** — stop without pasting (Escape does the same); the audio is kept with the recent recordings
 - **Re-paste Last** — works even without a re-paste shortcut configured
 - **Reveal Last Recording** — opens the raw audio in Finder
+- **N meetings waiting to be transcribed** — only while some wait; a click tries them now (see [Meetings](#meetings-in-the-room))
 - **Input Device** — see below
 
 ## Input device
@@ -252,6 +254,54 @@ What leaves your Mac, all in the region set by `aai_region` (EU by default):
   the transcript id so you can delete it by hand.
 
 Set `VLOW_DEBUG=1` to print hotkey diagnostics while the app runs.
+
+## Meetings in the room
+
+For a conversation among people in the same room, tap the hotkey three
+times. The double tap starts recording as always, at once; the third tap
+turns that recording into a meeting. The caption above the pill then shows
+"● Meeting · mm:ss". The microphone is the only source: this is for people
+around the table, not for an online call.
+
+Stop it like any recording (double tap, or **Stop & Transcribe**). Nothing
+is pasted. vlow sends the audio to AssemblyAI in the background, with the
+speakers told apart and, unless `meeting_name_speakers = false`, named from
+what is said; `known_words` help with names and terms. A notification says
+when the transcript is ready, and clicking it opens the file. Meetings need
+an AssemblyAI key whatever backend dictation uses; without one, the third
+tap says so in the caption and the recording stays an ordinary dictation.
+
+A third tap by mistake: stop the recording as usual. Nothing is pasted, and
+the audio is kept in the meetings folder; **Discard Recording** stops a
+meeting without transcribing it, the audio still kept. Escape does nothing
+during a meeting, so one stray key can't throw it away.
+
+**Where it goes.** `meetings_dir` (default `~/Transcriptions`) is vlow's
+folder for meetings, created at the first one:
+
+```
+~/Transcriptions/
+├── 261201_0930_meeting.md      the transcript: one heading per speaker change, [mm:ss] per line
+└── audio/
+    └── 261201_0930_meeting.wav the recording, 16 kHz mono
+```
+
+The audio is written to that file while the meeting runs, so a crash or a
+quit loses at most the last two seconds; vlow transcribes what was recorded
+at its next launch.
+
+**What leaves your Mac.** The meeting's audio goes to AssemblyAI in the
+region set by `aai_region` (EU by default), and, for naming the speakers,
+AssemblyAI's LLM gateway reads the transcript there. Once the transcript is
+back, vlow deletes it at AssemblyAI with the uploaded audio, unless
+`aai_keep_remote` is set. The local audio file stays until you delete it.
+The first meeting's caption says where the audio goes.
+
+**Offline.** When AssemblyAI can't be reached, a notification says the
+meeting is saved and will be transcribed later. vlow tries again every five
+minutes and at each launch, without asking; this applies only to meetings,
+never to dictations. After three failures with the connection up, it stops
+trying on its own: the menu line says so, and a click retries.
 
 ## Recovery — the last three recordings are always on disk
 

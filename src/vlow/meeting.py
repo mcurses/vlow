@@ -1,0 +1,292 @@
+"""Meeting mode: record a conversation in the room, transcribe it later with
+speakers told apart.
+
+A meeting starts as an ordinary recording (double tap) and is turned into a
+meeting by a third tap right after. From then on:
+
+- MeetingWriter moves the captured audio to a WAV file every few seconds, so
+  a crash or a quit loses at most those seconds, and memory stays flat over
+  an hour.
+- On stop, the meeting goes into a small waiting list (one JSON file each in
+  vlow's support folder) and is transcribed with AssemblyAI, speakers labelled
+  and, if set, named (transcribe_speakers), with known_words as keyterms. The
+  Markdown goes to meetings_dir, the audio to its `audio` subfolder; the
+  folder is created at the first meeting.
+- Offline, or when the transcription fails, the meeting stays in the list and
+  is tried again later and at the next launch. Nothing is pasted.
+
+A meeting entered while recording ("recording" in its JSON) whose app died
+counts as finished at the next launch: the WAV on disk is valid up to its
+last write.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+import threading
+import wave
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlparse
+
+import numpy as np
+
+from .config import AAI_REGIONS, aai_region, load
+
+SAMPLE_RATE = 16000
+SPILL_EVERY_SEC = 2.0
+# After this many failed runs while AssemblyAI was reachable, stop retrying
+# on our own: the menu offers a manual retry.
+MAX_ATTEMPTS = 3
+
+SUPPORT_DIR = Path.home() / "Library" / "Application Support" / "vlow"
+WAITING_DIR = SUPPORT_DIR / "meetings"
+
+
+def meetings_dir() -> Path:
+    """Where meeting transcripts go (config `meetings_dir`); the audio goes to
+    its `audio` subfolder."""
+    raw = str(load().get("meetings_dir") or "~/Transcriptions")
+    return Path(raw).expanduser()
+
+
+def name_speakers() -> bool:
+    return load().get("meeting_name_speakers", True) is not False
+
+
+def has_key() -> bool:
+    """Meetings need AssemblyAI: speakers are told apart only there."""
+    import os
+
+    load()  # mirrors config.toml's key into the environment
+    return bool(os.environ.get("ASSEMBLYAI_API_KEY"))
+
+
+FIRST_MEETING_FLAG = SUPPORT_DIR / "meeting-intro-shown"
+
+
+def new_paths(when: datetime | None = None, folder: Path | None = None) -> tuple[Path, Path]:
+    """Audio and Markdown paths for a meeting starting now, named
+    YYMMDD_HHMM_meeting, never overwriting an earlier one."""
+    when = when or datetime.now()
+    folder = folder or meetings_dir()
+    base = when.strftime("%y%m%d_%H%M") + "_meeting"
+    n = 1
+    while True:
+        stem = base if n == 1 else f"{base}-{n}"
+        audio, md = folder / "audio" / f"{stem}.wav", folder / f"{stem}.md"
+        if not audio.exists() and not md.exists():
+            return audio, md
+        n += 1
+
+
+# ── recording to disk ───────────────────────────────────────────────────
+
+
+class MeetingWriter:
+    """Moves a Recorder's captured chunks into a 16 kHz mono PCM16 WAV.
+
+    The audio callback appends to `chunks` on its own thread; the writer
+    takes everything before a snapshot length and deletes exactly that from
+    the front of the list (both list operations are atomic), so chunks
+    appended meanwhile stay for the next round. Python's wave module patches
+    the header on every write, so the file is valid between writes."""
+
+    def __init__(self, chunks: list, path: Path) -> None:
+        self._chunks = chunks
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._wav = wave.open(str(path), "wb")
+        self._wav.setnchannels(1)
+        self._wav.setsampwidth(2)
+        self._wav.setframerate(SAMPLE_RATE)
+        self._frames = 0
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name="vlow-meeting-writer", daemon=True)
+        self._thread.start()
+
+    @property
+    def seconds(self) -> float:
+        return self._frames / SAMPLE_RATE
+
+    def _loop(self) -> None:
+        while not self._stop.wait(SPILL_EVERY_SEC):
+            try:
+                self.spill()
+            except Exception as e:  # keep recording; the next round retries
+                print(f"[meeting] writing audio failed: {e!r}", flush=True)
+
+    def spill(self) -> None:
+        with self._lock:
+            if self._wav is None:
+                return
+            n = len(self._chunks)
+            if not n:
+                return
+            taken = self._chunks[:n]
+            del self._chunks[:n]
+            audio = np.concatenate(taken).flatten()
+            pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2")
+            self._wav.writeframes(pcm.tobytes())
+            self._frames += pcm.size
+
+    def close(self) -> Path:
+        """Write what is left and close the file. Safe to call twice."""
+        self._stop.set()
+        self.spill()
+        with self._lock:
+            if self._wav is not None:
+                self._wav.close()
+                self._wav = None
+        return self.path
+
+
+# ── the waiting list ────────────────────────────────────────────────────
+
+
+@dataclass
+class Waiting:
+    audio: str
+    markdown: str
+    started: str
+    state: str = "recording"  # recording | waiting | failed
+    attempts: int = 0
+    last_error: str = ""
+    seconds: float = 0.0
+    id: str = field(default="")
+
+    def file(self) -> Path:
+        return WAITING_DIR / f"{self.id}.json"
+
+    def save(self) -> None:
+        WAITING_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = self.file().with_suffix(".tmp")
+        tmp.write_text(json.dumps(asdict(self), indent=1))
+        tmp.replace(self.file())
+
+    def drop(self) -> None:
+        self.file().unlink(missing_ok=True)
+
+
+def register(audio: Path, markdown: Path) -> Waiting:
+    item = Waiting(
+        audio=str(audio), markdown=str(markdown),
+        started=datetime.now().isoformat(timespec="seconds"), id=audio.stem,
+    )
+    item.save()
+    return item
+
+
+def waiting() -> list[Waiting]:
+    """Every meeting not yet transcribed, oldest first. Entries whose audio
+    is gone are dropped."""
+    if not WAITING_DIR.is_dir():
+        return []
+    out = []
+    for f in sorted(WAITING_DIR.glob("*.json")):
+        try:
+            item = Waiting(**json.loads(f.read_text()))
+        except Exception:
+            continue
+        if not Path(item.audio).is_file():
+            f.unlink(missing_ok=True)
+            continue
+        out.append(item)
+    return out
+
+
+def recover_interrupted(active: set[str] = frozenset()) -> list[Waiting]:
+    """At launch: a meeting still marked "recording" by a run that ended is
+    finished as far as it got."""
+    fixed = []
+    for item in waiting():
+        if item.state == "recording" and item.id not in active:
+            item.state = "waiting"
+            item.save()
+            fixed.append(item)
+    return fixed
+
+
+# ── transcribing ────────────────────────────────────────────────────────
+
+
+def online(timeout: float = 3.0) -> bool:
+    """Can we reach AssemblyAI's API host for the configured region?"""
+    host = urlparse(AAI_REGIONS[aai_region()][0]).hostname
+    try:
+        with socket.create_connection((host, 443), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def transcribe(item: Waiting) -> Path:
+    """Transcribe one waiting meeting and write its Markdown. Raises on
+    failure; the caller decides about retrying."""
+    from .transcribe_speakers import transcribe_file
+
+    audio = Path(item.audio)
+    md = Path(item.markdown)
+    text = transcribe_file(audio, name_speakers=name_speakers())  # known_words apply
+    md.parent.mkdir(parents=True, exist_ok=True)
+    tmp = md.with_suffix(".md.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(md)
+    return md
+
+
+def run_waiting(*, force: bool = False, notify=None, is_online=online) -> int:
+    """Try every meeting that waits (and, with force, those that failed too).
+    `notify(kind, item, detail)` is told about "done", "offline" and
+    "failed". Returns how many are still waiting afterwards."""
+    items = [i for i in waiting() if i.state == "waiting" or (force and i.state == "failed")]
+    if items and not is_online():
+        if notify:
+            notify("offline", items[0], "")
+        return len([i for i in waiting() if i.state != "recording"])
+    for item in items:
+        try:
+            md = transcribe(item)
+        except Exception as e:
+            item.attempts += 1
+            item.last_error = str(e)[:300]
+            if not is_online():
+                item.attempts -= 1  # the connection dropped: not the meeting's fault
+                item.save()
+                if notify:
+                    notify("offline", item, "")
+                break
+            if item.attempts >= MAX_ATTEMPTS or force:
+                item.state = "failed"
+            item.save()
+            if notify:
+                notify("failed", item, item.last_error)
+            continue
+        item.drop()
+        if notify:
+            notify("done", item, str(md))
+    return len([i for i in waiting() if i.state != "recording"])
+
+
+def elapsed_caption(seconds: float) -> str:
+    s = int(seconds)
+    h, rest = divmod(s, 3600)
+    m, s = divmod(rest, 60)
+    clock = f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+    return f"● Meeting · {clock}"
+
+
+def describe_waiting(items: list[Waiting]) -> str:
+    """The menu line: empty when nothing waits."""
+    waiting_n = sum(1 for i in items if i.state == "waiting")
+    failed_n = sum(1 for i in items if i.state == "failed")
+    parts = []
+    if waiting_n:
+        parts.append(f"{waiting_n} meeting{'s' if waiting_n != 1 else ''} waiting to be transcribed")
+    if failed_n:
+        parts.append(f"{failed_n} failed, click to retry")
+    return "; ".join(parts)
+

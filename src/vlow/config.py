@@ -20,6 +20,8 @@ _DEFAULTS = {
     "known_words": [],  # bias all backends toward these names/terms
     "aai_region": "eu",  # where AssemblyAI processes and stores: "eu" or "us"
     "aai_keep_remote": False,  # False: delete each transcript at AssemblyAI once read
+    "meetings_dir": "~/Transcriptions",  # meeting transcripts; audio in its audio/ folder
+    "meeting_name_speakers": True,  # meetings: AssemblyAI puts names to the speakers
     "stream_to_start_tab": False,  # meum: a held stream keeps feeding the tab it started in
     "board": "",  # the vinea board vlow feeds (vlow board connect); empty = none
 }

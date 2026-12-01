@@ -43,6 +43,7 @@ from .paste import (
     set_clipboard,
     snapshot_clipboard,
 )
+from . import meeting
 from . import meum
 from .recordings import (
     RECORDINGS_DIR,
@@ -118,6 +119,21 @@ def _notify_if_audio_stuck() -> None:
         _stuck_notified = True
         _log("audio system stuck after a hung microphone close; restart vlow to record again")
         rumps.notification("vlow needs a restart", "Your recording was kept.", _audio.STUCK_MESSAGE)
+
+
+@rumps.notifications
+def _on_notification_click(info) -> None:
+    """A notification that names a file (a finished meeting) opens it."""
+    try:
+        path = (info or {}).get("open")
+    except Exception:
+        path = None
+    if path:
+        import subprocess as _sp
+        _sp.run(["open", str(path)], check=False)
+
+
+MEETING_RETRY_SEC = 300  # while meetings wait, try again this often
 
 
 def request_accessibility() -> bool:
@@ -225,6 +241,12 @@ class VlowApp(rumps.App):
         self._meum_token = None
         self._stream_tab = None  # Future of the meum tab a stream feeds (opt-in)
         self._stream_lost: list[str] | None = None  # words after that tab closed
+        self._meeting_writer: meeting.MeetingWriter | None = None
+        self._meeting_item: meeting.Waiting | None = None
+        self._meeting_started = 0.0
+        self._meeting_kick = threading.Event()
+        self._meeting_force = False
+        self._meeting_announce = False  # say "offline" for the meeting just stopped
         self._hotkey = self._make_detector(self._mode, self._config["hotkey"])
 
         # The first lines say how to dictate in this configuration; the
@@ -246,6 +268,9 @@ class VlowApp(rumps.App):
         self._settings_item = rumps.MenuItem("Settings…", callback=self._menu_settings, key=",")
         self._update_item = rumps.MenuItem("Check for Updates…", callback=self._menu_check_updates)
         self._device_menu = rumps.MenuItem("Input Device")
+        # Shown only while meetings wait; a click tries them all again now.
+        self._meetings_item = rumps.MenuItem("Meetings", callback=self._menu_retry_meetings)
+        self._meetings_item._menuitem.setHidden_(True)
         self._populate_device_menu()
         self.menu = [
             self._state_item,
@@ -260,6 +285,7 @@ class VlowApp(rumps.App):
             self._replay_item,
             self._copy_item,
             self._reveal_item,
+            self._meetings_item,
             None,
             self._settings_item,
             self._update_item,
@@ -313,6 +339,7 @@ class VlowApp(rumps.App):
             on_hold_end=self._stop_stream if hold else None,
             hotkey=hotkey,
             taps=1 if self._config.get("tap_to_record") == "single" else 2,
+            on_triple=self._on_triple_tap,
         )
 
     def _menu_settings(self, _) -> None:
@@ -688,14 +715,19 @@ class VlowApp(rumps.App):
 
     def _menu_stop(self, _) -> None:
         _log(f"menu: stop & transcribe (state={self._state.value})")
-        if self._state == State.RECORDING:
+        if self._meeting_writer is not None:
+            self._stop_meeting()
+        elif self._state == State.RECORDING:
             self._stop_and_transcribe()
         elif self._state == State.STREAMING:
             self._stop_stream()
 
     def _menu_discard(self, _) -> None:
         _log(f"menu: discard (state={self._state.value})")
-        if self._state == State.RECORDING:
+        if self._meeting_writer is not None:
+            # Stop without transcribing; the audio file stays where it is.
+            self._stop_meeting(transcribe=False)
+        elif self._state == State.RECORDING:
             # Nothing is pasted, but the audio is kept with the recent
             # recordings, as streams keep theirs: a discard by mistake
             # (Escape is quick to hit) can still be recovered.
@@ -814,6 +846,7 @@ class VlowApp(rumps.App):
         history.on_record = self._board_kick.set
         threading.Thread(target=self._board_loop, daemon=True).start()
         self._board_kick.set()  # show this start on the board at once
+        threading.Thread(target=self._meeting_loop, daemon=True).start()
 
     def _board_live(self) -> dict:
         try:
@@ -936,13 +969,19 @@ class VlowApp(rumps.App):
     def _on_escape(self) -> None:
         """Escape while recording or streaming: throw the dictation away,
         as menubar → Discard Recording does."""
+        if self._meeting_writer is not None:
+            # An hour of conversation is not thrown away by one stray key.
+            _log("escape ignored: a meeting is recording (menu → Discard Recording stops it)")
+            return
         _log(f"escape: discard (state={self._state.value})")
         self._menu_discard(None)
 
     def _on_submit(self) -> None:
         """Option + Return twice while recording: stop, and press Return
         once the text is pasted."""
-        if self._state == State.RECORDING:
+        if self._meeting_writer is not None:
+            self._stop_meeting()  # nothing is pasted, so no Return either
+        elif self._state == State.RECORDING:
             self._stop_and_transcribe(press_return=True)
 
     def _warmup(self) -> None:
@@ -1036,7 +1075,10 @@ class VlowApp(rumps.App):
             # running while this one captures.
             self._start_recording()
         elif self._state == State.RECORDING:
-            self._stop_and_transcribe()
+            if self._meeting_writer is not None:
+                self._stop_meeting()
+            else:
+                self._stop_and_transcribe()
         else:
             # streaming owns the mic exclusively
             _log(f"double-tap ignored (state={self._state.value})")
@@ -1289,6 +1331,157 @@ class VlowApp(rumps.App):
 
         return self._meum_pool.submit(ask)
 
+    # ── meetings ─────────────────────────────────────────────────────────
+
+    def _on_triple_tap(self) -> None:
+        """A third tap right after the double tap: the recording it started
+        becomes a meeting. Anything else ignores it."""
+        if self._state is not State.RECORDING or self._meeting_writer is not None:
+            _log(f"third tap ignored (state={self._state.value})")
+            return
+        if not meeting.has_key():
+            _log("third tap: no AssemblyAI key, staying a dictation")
+            self._flash_caption("Meetings need an AssemblyAI key", 3.0)
+            return
+        audio, md = meeting.new_paths()
+        try:
+            writer = meeting.MeetingWriter(self._recorder._chunks, audio)
+            item = meeting.register(audio, md)
+        except Exception as e:
+            _log(f"meeting could not start: {e!r}; staying a dictation")
+            self._flash_caption("Meeting could not start", 3.0)
+            return
+        self._meeting_writer, self._meeting_item = writer, item
+        self._meeting_started = time.monotonic()
+        self._meum_token = None  # a late meum answer must not take the caption
+        self._target_app = self._target_meum_tab = None  # nothing is pasted
+        _log(f"meeting started → {audio}")
+        first = not meeting.FIRST_MEETING_FLAG.exists()
+        if first:
+            try:
+                meeting.FIRST_MEETING_FLAG.parent.mkdir(parents=True, exist_ok=True)
+                meeting.FIRST_MEETING_FLAG.touch()
+            except OSError:
+                pass
+        threading.Thread(target=self._meeting_clock, args=(writer, first), daemon=True).start()
+
+    def _flash_caption(self, text: str, seconds: float) -> None:
+        if self._overlay is None:
+            return
+        self._overlay.set_target(text)
+        state = self._state
+
+        def clear():
+            time.sleep(seconds)
+
+            def back():
+                if self._overlay is not None and self._state is state and self._meeting_writer is None:
+                    self._overlay.set_target(None)
+
+            on_main_thread(back)
+
+        threading.Thread(target=clear, daemon=True).start()
+
+    def _meeting_clock(self, writer, first: bool) -> None:
+        """Caption above the pill: what leaves the Mac (first meeting only),
+        then the running time, once a second."""
+
+        def show(text: str) -> None:
+            def push():
+                if self._overlay is not None and self._meeting_writer is writer:
+                    self._overlay.set_target(text)
+
+            on_main_thread(push)
+
+        if first:
+            show(f"Meeting · audio goes to AssemblyAI {meeting.aai_region().upper()}")
+            time.sleep(4.0)
+        while self._meeting_writer is writer:
+            show(meeting.elapsed_caption(time.monotonic() - self._meeting_started))
+            time.sleep(1.0)
+
+    def _stop_meeting(self, transcribe: bool = True) -> None:
+        writer, item = self._meeting_writer, self._meeting_item
+        recorder, self._recorder = self._recorder, Recorder()
+        self._meeting_writer = self._meeting_item = None
+        if self._overlay is not None:
+            self._overlay.set_target(None)
+        self._reset()
+
+        def finish():
+            try:
+                recorder.stop()  # gives up after a few seconds if the audio system hangs
+            except Exception as e:
+                _log(f"meeting: closing the microphone failed: {e!r}")
+            _notify_if_audio_stuck()
+            try:
+                writer.close()
+            except Exception as e:
+                _log(f"meeting: finishing the audio file failed: {e!r}")
+            _log(f"meeting stopped: {writer.seconds:.0f}s in {writer.path}")
+            if not transcribe:
+                item.drop()
+                _log(f"meeting discarded; its audio stays at {writer.path}")
+                self._refresh_meetings_item()
+                return
+            item.state = "waiting"
+            item.seconds = round(writer.seconds, 1)
+            item.save()
+            self._meeting_announce = True
+            self._meeting_kick.set()
+
+        threading.Thread(target=finish, daemon=True).start()
+
+    def _meeting_loop(self) -> None:
+        """Transcribes waiting meetings: at launch, after each stop, every
+        few minutes while some wait, and on the menu's retry."""
+        active = {self._meeting_item.id} if self._meeting_item else set()
+        for item in meeting.recover_interrupted(active):
+            _log(f"meeting {item.id}: interrupted by a quit, transcribing what was recorded")
+        self._meeting_kick.set()
+        while True:
+            self._meeting_kick.wait(MEETING_RETRY_SEC)
+            self._meeting_kick.clear()
+            force, self._meeting_force = self._meeting_force, False
+            announce, self._meeting_announce = self._meeting_announce, False
+            try:
+                meeting.run_waiting(
+                    force=force, notify=lambda k, i, d: self._meeting_news(k, i, d, announce))
+            except Exception as e:
+                _log(f"meeting transcription loop: {e!r}")
+            self._refresh_meetings_item()
+
+    def _meeting_news(self, kind: str, item, detail: str, announce: bool) -> None:
+        if kind == "done":
+            _log(f"meeting {item.id} transcribed → {detail}")
+            rumps.notification("Meeting transcript ready", Path(detail).name,
+                               "Click to open it.", data={"open": detail})
+        elif kind == "offline":
+            _log(f"meeting {item.id}: offline, will try again")
+            if announce:
+                rumps.notification("Offline now", "The meeting is saved.",
+                                   "It will be transcribed when you're back online.")
+        elif kind == "failed":
+            _log(f"meeting {item.id}: transcription failed ({item.attempts}x): {detail}")
+            if item.state == "failed":
+                rumps.notification("Meeting not transcribed", detail[:80],
+                                   "The audio is kept. vlow's menu → retry.")
+        self._refresh_meetings_item()
+
+    def _refresh_meetings_item(self) -> None:
+        text = meeting.describe_waiting(meeting.waiting())
+
+        def push():
+            self._meetings_item.title = text or "Meetings"
+            self._meetings_item._menuitem.setHidden_(not text)
+
+        on_main_thread(push)
+
+    def _menu_retry_meetings(self, _) -> None:
+        _log("menu: retry waiting meetings")
+        self._meeting_force = True
+        self._meeting_kick.set()
+
     def _stop_and_transcribe(self, press_return: bool = False) -> None:
         """Hand the recording to the queue and go straight back to idle, so
         the next double-tap can start recording immediately. `press_return`
@@ -1470,6 +1663,16 @@ class VlowApp(rumps.App):
         Queued jobs already have their own file under recordings.PENDING_DIR,
         written the moment they were enqueued."""
         state = self._state
+        writer = self._meeting_writer
+        if writer is not None:
+            # The WAV is written as the meeting goes; add the last seconds.
+            # Its waiting entry stays "recording" and is finished at launch.
+            try:
+                writer.close()
+                _log(f"emergency save: meeting {writer.seconds:.0f}s → {writer.path}")
+            except Exception as e:
+                _log(f"emergency save: meeting audio failed: {e!r}")
+            return
         queued = self._queue.depth()
         if queued:
             _log(f"emergency save: {queued} queued recording(s) already on disk")

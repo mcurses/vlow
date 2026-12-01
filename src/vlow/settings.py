@@ -37,6 +37,8 @@ DEFAULTS: dict = {
     "aai_region": "eu",
     "aai_keep_remote": False,
     "known_words": ["vlow"],
+    "meetings_dir": "~/Transcriptions",  # meeting transcripts; audio in its audio/ folder
+    "meeting_name_speakers": True,  # ask AssemblyAI to put names to the speakers
     "check_updates": True,
     "board": "",  # vinea board fed by the running vlow; empty = none
 }
@@ -164,6 +166,9 @@ def normalize(data: dict) -> dict:
             words.append(w)
     out["known_words"] = words
 
+    out["meetings_dir"] = str(data.get("meetings_dir") or DEFAULTS["meetings_dir"]).strip()
+    out["meeting_name_speakers"] = _bool(
+        data.get("meeting_name_speakers", DEFAULTS["meeting_name_speakers"]))
     out["check_updates"] = _bool(data.get("check_updates", DEFAULTS["check_updates"]))
     board = str(data.get("board") or "").strip()
     if board and (board.count("/") != 2 or not all(board.split("/"))):

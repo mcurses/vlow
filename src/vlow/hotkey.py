@@ -65,6 +65,10 @@ class TapHoldDetector:
     and on_hold_end on its release; pass on_hold_start=None to turn holding
     off (every press then counts as a tap, however long).
 
+    on_triple, if given, fires when a third press follows a double tap within
+    `dt_threshold` of its second press. The double tap fires at once as
+    always; the third tap only upgrades what it started.
+
     A press that is part of a chord (another key typed, or another modifier
     pressed, while it is down: Option+e, Fn+arrow) is never a tap or a hold,
     so a single-tap hotkey doesn't fire while the user types with it.
@@ -86,6 +90,7 @@ class TapHoldDetector:
         taps: int = 2,
         dt_threshold: float = 0.35,
         hold_threshold: float = 0.30,
+        on_triple: Optional[Callable[[], None]] = None,
     ) -> None:
         if hotkey not in HOTKEYS:
             raise ValueError(
@@ -99,10 +104,12 @@ class TapHoldDetector:
         self._on_hold_start = on_hold_start
         self._on_hold_end = on_hold_end or (lambda: None)
         self._taps = taps
+        self._on_triple = on_triple
+        self._double_press_time: Optional[float] = None
         self._dt_threshold = dt_threshold
         self._hold_threshold = hold_threshold
         self._lock = threading.Lock()
-        # states: idle | pressed | released | held | doubletap | chord
+        # states: idle | pressed | released | held | doubletap | tripletap | chord
         self._state = "idle"
         self._first_press_time = 0.0
         self._was_pressed = False
@@ -131,8 +138,9 @@ class TapHoldDetector:
     def cancel_press(self) -> None:
         """The key currently held is part of a chord: no tap, no hold."""
         with self._lock:
-            if self._state in ("pressed", "doubletap"):
+            if self._state in ("pressed", "doubletap", "tripletap"):
                 self._cancel_timers_locked()
+                self._double_press_time = None
                 self._state = "chord"
 
     def _handle_local(self, event):
@@ -167,11 +175,21 @@ class TapHoldDetector:
     def _on_physical_press(self) -> None:
         now = time.monotonic()
         fire_tap = False
+        fire_triple = False
         with self._lock:
             self._cancel_timers_locked()
-            if (self._taps == 2 and self._state == "released"
+            double_at, self._double_press_time = self._double_press_time, None
+            if (self._on_triple is not None and double_at is not None
+                    and self._state in ("idle", "doubletap")
+                    and now - double_at < self._dt_threshold):
+                # A third tap right after a double tap. The double tap has
+                # already fired (nothing waits for this one); this upgrades it.
+                self._state = "tripletap"
+                fire_triple = True
+            elif (self._taps == 2 and self._state == "released"
                     and now - self._first_press_time < self._dt_threshold):
                 self._state = "doubletap"
+                self._double_press_time = now
                 fire_tap = True
             else:
                 self._state = "pressed"
@@ -182,6 +200,8 @@ class TapHoldDetector:
                     self._hold_timer.start()
         if fire_tap:
             self._fire(self._on_tap)
+        elif fire_triple:
+            self._fire(self._on_triple)
 
     def _on_physical_release(self) -> None:
         fire = None
@@ -200,7 +220,7 @@ class TapHoldDetector:
             elif self._state == "held":
                 self._state = "idle"
                 fire = self._on_hold_end
-            elif self._state in ("doubletap", "chord"):
+            elif self._state in ("doubletap", "tripletap", "chord"):
                 self._state = "idle"
         if fire is not None:
             self._fire(fire)
