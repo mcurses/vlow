@@ -134,6 +134,8 @@ def _on_notification_click(info) -> None:
 
 
 MEETING_RETRY_SEC = 300  # while meetings wait, try again this often
+MEETING_UNDO_SEC = 30  # Escape this early turns a meeting back into a dictation
+MEETING_NOTICE_SEC = 5  # how long each meeting's start says where the audio goes
 
 
 def request_accessibility() -> bool:
@@ -247,6 +249,7 @@ class VlowApp(rumps.App):
         self._meeting_kick = threading.Event()
         self._meeting_force = False
         self._meeting_announce = False  # say "offline" for the meeting just stopped
+        self._meeting_targets = (None, None)  # paste targets, back on an undo
         self._hotkey = self._make_detector(self._mode, self._config["hotkey"])
 
         # The first lines say how to dictate in this configuration; the
@@ -970,8 +973,11 @@ class VlowApp(rumps.App):
         """Escape while recording or streaming: throw the dictation away,
         as menubar → Discard Recording does."""
         if self._meeting_writer is not None:
-            # An hour of conversation is not thrown away by one stray key.
-            _log("escape ignored: a meeting is recording (menu → Discard Recording stops it)")
+            if time.monotonic() - self._meeting_started < MEETING_UNDO_SEC:
+                self._undo_meeting()  # a third tap by mistake
+            else:
+                # An hour of conversation is not thrown away by one stray key.
+                _log("escape ignored: a meeting is recording (menu → Discard Recording stops it)")
             return
         _log(f"escape: discard (state={self._state.value})")
         self._menu_discard(None)
@@ -1354,16 +1360,26 @@ class VlowApp(rumps.App):
         self._meeting_writer, self._meeting_item = writer, item
         self._meeting_started = time.monotonic()
         self._meum_token = None  # a late meum answer must not take the caption
-        self._target_app = self._target_meum_tab = None  # nothing is pasted
+        # Nothing is pasted from a meeting; kept for an undo with Escape.
+        self._meeting_targets = (self._target_app, self._target_meum_tab)
+        self._target_app = self._target_meum_tab = None
         _log(f"meeting started → {audio}")
-        first = not meeting.FIRST_MEETING_FLAG.exists()
-        if first:
-            try:
-                meeting.FIRST_MEETING_FLAG.parent.mkdir(parents=True, exist_ok=True)
-                meeting.FIRST_MEETING_FLAG.touch()
-            except OSError:
-                pass
-        threading.Thread(target=self._meeting_clock, args=(writer, first), daemon=True).start()
+        threading.Thread(target=self._meeting_clock, args=(writer,), daemon=True).start()
+
+    def _undo_meeting(self) -> None:
+        """Escape early in a meeting: it becomes the dictation it started as.
+        Its audio goes back into the recording, its file and entry go away."""
+        writer, item = self._meeting_writer, self._meeting_item
+        self._meeting_writer = self._meeting_item = None
+        try:
+            # The callback keeps appending behind; this goes in front.
+            self._recorder._chunks.insert(0, writer.take_back())
+        except Exception as e:
+            _log(f"meeting undo: the audio file could not be read back: {e!r}; it stays at {writer.path}")
+        item.drop()
+        self._target_app, self._target_meum_tab = self._meeting_targets
+        _log("escape: meeting turned back into a dictation")
+        self._flash_caption("Back to dictation", 2.0)
 
     def _flash_caption(self, text: str, seconds: float) -> None:
         if self._overlay is None:
@@ -1382,9 +1398,9 @@ class VlowApp(rumps.App):
 
         threading.Thread(target=clear, daemon=True).start()
 
-    def _meeting_clock(self, writer, first: bool) -> None:
-        """Caption above the pill: what leaves the Mac (first meeting only),
-        then the running time, once a second."""
+    def _meeting_clock(self, writer) -> None:
+        """Caption above the pill: where the audio goes and how to undo, at
+        every meeting's start, then the running time, once a second."""
 
         def show(text: str) -> None:
             def push():
@@ -1393,9 +1409,8 @@ class VlowApp(rumps.App):
 
             on_main_thread(push)
 
-        if first:
-            show(f"Meeting · audio goes to AssemblyAI {meeting.aai_region().upper()}")
-            time.sleep(4.0)
+        show(f"Meeting → AssemblyAI {meeting.aai_region().upper()} · Esc undoes")
+        time.sleep(MEETING_NOTICE_SEC)
         while self._meeting_writer is writer:
             show(meeting.elapsed_caption(time.monotonic() - self._meeting_started))
             time.sleep(1.0)

@@ -10,9 +10,11 @@ Data flows, both in the configured region (EU by default):
   the speaker labels from what is said. It reads the transcript that is
   already there; nothing new is uploaded.
 Unless keep_remote is set, the transcript is deleted at AssemblyAI as soon as
-the Markdown text is built (before the caller writes it), also when the run
-fails. The uploaded audio and the
-naming result go with it.
+it has been read (before the caller writes the Markdown), also when
+AssemblyAI reports an error. The uploaded audio and the naming result go with
+it. A caller that can resume (meetings) gets the transcript id right after
+the submit; if the connection drops while waiting, the remote copy is left
+for that caller to pick up by id instead of uploading the audio again.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ import sys
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from .config import AAI_REGIONS, aai_keep_remote, aai_region, known_words
 from .transcribe_aai import MODELS, delete_remote
@@ -146,8 +149,14 @@ def transcribe_file(
     extra_terms: list[str] | None = None,
     name_speakers: bool = False,
     speaker_hints: list[str] | None = None,
+    resume_id: str | None = None,
+    on_submitted: Callable[[str], None] | None = None,
 ) -> str:
-    """Transcribe one file with speaker labels and return the Markdown."""
+    """Transcribe one file with speaker labels and return the Markdown.
+
+    `on_submitted(id)` is called once AssemblyAI has the audio; with it, a
+    run cut off while waiting leaves the remote transcript for a later call
+    with `resume_id`, which picks it up instead of uploading again."""
     import assemblyai as aai
 
     key = os.environ.get("ASSEMBLYAI_API_KEY")
@@ -167,9 +176,26 @@ def transcribe_file(
     if words:
         opts["keyterms_prompt"] = words
 
-    log(f"{path.name}: uploading to AssemblyAI ({region.upper()})…")
-    transcript = aai.Transcriber(config=aai.TranscriptionConfig(**opts)).transcribe(str(path))
+    transcript = None
+    if resume_id:
+        try:
+            found = aai.Transcript.get_by_id(resume_id)
+            if found.status != aai.TranscriptStatus.error and (found.text or "") != "Deleted by user.":
+                transcript = found
+                log(f"{path.name}: picking up transcript {resume_id} at AssemblyAI")
+        except Exception as e:
+            log(f"{path.name}: transcript {resume_id} not found at AssemblyAI ({e}), uploading again")
+    if transcript is None:
+        log(f"{path.name}: uploading to AssemblyAI ({region.upper()})…")
+        transcript = aai.Transcriber(config=aai.TranscriptionConfig(**opts)).submit(str(path))
+        if on_submitted and transcript.id:
+            on_submitted(transcript.id)
+    finished = False  # AssemblyAI gave its answer, done or error
+    transcript_deleted = False
     try:
+        if transcript.status not in (aai.TranscriptStatus.completed, aai.TranscriptStatus.error):
+            transcript = transcript.wait_for_completion()
+        finished = True
         if transcript.status == aai.TranscriptStatus.error:
             raise RuntimeError(f"AssemblyAI: {transcript.error}")
         detected = getattr(transcript, "language_code", None) or language or ""
@@ -186,10 +212,16 @@ def transcribe_file(
             if (u.text or "").strip()
         ]
         when = datetime.date.today().isoformat()
-        note = (
-            f"Transcribed with AssemblyAI on {when}, region {region.upper()}, "
-            + ("remote copy kept" if keep else "remote copy deleted")
-        )
+        if keep:
+            remote = "remote copy kept"
+        else:
+            deleted = delete_remote(transcript.id)
+            remote = "remote copy deleted" if deleted else (
+                f"remote copy NOT deleted: delete transcript {transcript.id} by hand")
+            if not deleted:
+                log(f"could not delete transcript {transcript.id} at AssemblyAI; delete it by hand")
+            transcript_deleted = True
+        note = f"Transcribed with AssemblyAI on {when}, region {region.upper()}, {remote}"
         return render(
             path.stem,
             utterances,
@@ -201,6 +233,7 @@ def transcribe_file(
         )
     finally:
         # Also after an error: the uploaded audio sits with the transcript.
-        if transcript.id and not keep:
+        # A run cut off while waiting leaves it to a caller that resumes.
+        if transcript.id and not keep and not transcript_deleted and (finished or on_submitted is None):
             if not delete_remote(transcript.id):
                 log(f"could not delete transcript {transcript.id} at AssemblyAI; delete it by hand")

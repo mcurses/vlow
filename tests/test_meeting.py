@@ -205,3 +205,65 @@ def test_menu_line():
 def test_elapsed_caption():
     assert meeting.elapsed_caption(65.4) == "● Meeting · 01:05"
     assert meeting.elapsed_caption(3725) == "● Meeting · 1:02:05"
+
+
+def test_meeting_files_are_readable_by_the_owner_only(tmp_path):
+    w = meeting.MeetingWriter([np.zeros((160, 1), dtype=np.float32)], tmp_path / "audio" / "m.wav")
+    w.close()
+    assert (w.path.stat().st_mode & 0o777) == 0o600
+
+
+def test_take_back_returns_the_audio_and_removes_the_file(tmp_path):
+    chunks = [np.full((16000, 1), 0.25, dtype=np.float32)]
+    w = meeting.MeetingWriter(chunks, tmp_path / "audio" / "m.wav")
+    w.spill()
+    chunks.append(np.full((800, 1), 0.5, dtype=np.float32))  # recorded meanwhile
+    back = w.take_back()
+    assert back.shape == (16800, 1) and abs(float(back[0, 0]) - 0.25) < 1e-3
+    assert not w.path.exists() and chunks == []
+
+
+def test_transcribe_keeps_the_remote_id_and_resumes_with_it(lists, monkeypatch, tmp_path):
+    item = lists("a")
+    calls = []
+
+    def fake(audio, *, name_speakers, resume_id, on_submitted):
+        calls.append(resume_id)
+        if resume_id is None:
+            on_submitted("r1")
+            raise ConnectionError("dropped")
+        return "# done"
+
+    import vlow.transcribe_speakers as ts
+    monkeypatch.setattr(ts, "transcribe_file", fake)
+    with pytest.raises(ConnectionError):
+        meeting.transcribe(item)
+    (saved,) = meeting.waiting()
+    assert saved.remote_id == "r1"
+    md = meeting.transcribe(saved)
+    assert calls == [None, "r1"] and md.read_text() == "# done"
+    assert (md.stat().st_mode & 0o777) == 0o600
+
+
+def test_giving_up_deletes_the_remote_copy(lists, monkeypatch):
+    item = lists("a")
+    item.remote_id = "r1"
+    item.save()
+    deleted = []
+    import vlow.transcribe_aai as ta
+    monkeypatch.setattr(ta, "delete_remote", lambda tid: deleted.append(tid) or True)
+
+    def boom(_):
+        raise RuntimeError("AssemblyAI: bad audio")
+
+    monkeypatch.setattr(meeting, "transcribe", boom)
+    meeting.run_waiting(force=True, is_online=lambda: True)
+    (failed,) = meeting.waiting()
+    assert failed.state == "failed" and deleted == ["r1"] and failed.remote_id == ""
+
+
+def test_an_entry_with_foreign_paths_is_ignored(lists):
+    item = lists("a")
+    item.markdown = "/etc/passwd"
+    item.save()
+    assert meeting.waiting() == []

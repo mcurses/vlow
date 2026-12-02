@@ -23,6 +23,7 @@ last write.
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 import wave
@@ -64,9 +65,6 @@ def has_key() -> bool:
     return bool(os.environ.get("ASSEMBLYAI_API_KEY"))
 
 
-FIRST_MEETING_FLAG = SUPPORT_DIR / "meeting-intro-shown"
-
-
 def new_paths(when: datetime | None = None, folder: Path | None = None) -> tuple[Path, Path]:
     """Audio and Markdown paths for a meeting starting now, named
     YYMMDD_HHMM_meeting, never overwriting an earlier one."""
@@ -98,7 +96,10 @@ class MeetingWriter:
         self._chunks = chunks
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._wav = wave.open(str(path), "wb")
+        # Only the owner reads a meeting, whatever the folder's permissions.
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        self._fh = os.fdopen(fd, "wb")
+        self._wav = wave.open(self._fh, "wb")
         self._wav.setnchannels(1)
         self._wav.setsampwidth(2)
         self._wav.setframerate(SAMPLE_RATE)
@@ -133,13 +134,24 @@ class MeetingWriter:
             self._wav.writeframes(pcm.tobytes())
             self._frames += pcm.size
 
+    def take_back(self) -> np.ndarray:
+        """Undo: close the file, delete it, and return its audio as the
+        Recorder's float32 (n, 1) chunk, to put back in front of the chunks
+        recorded since."""
+        self.close()
+        with wave.open(str(self.path), "rb") as f:
+            pcm = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2")
+        self.path.unlink(missing_ok=True)
+        return (pcm.astype(np.float32) / 32767).reshape(-1, 1)
+
     def close(self) -> Path:
         """Write what is left and close the file. Safe to call twice."""
         self._stop.set()
         self.spill()
         with self._lock:
             if self._wav is not None:
-                self._wav.close()
+                self._wav.close()  # does not close a file object it was given
+                self._fh.close()
                 self._wav = None
         return self.path
 
@@ -157,6 +169,9 @@ class Waiting:
     last_error: str = ""
     seconds: float = 0.0
     id: str = field(default="")
+    # AssemblyAI's transcript id once the audio is there: a retry picks the
+    # transcript up by it instead of uploading the meeting again.
+    remote_id: str = ""
 
     def file(self) -> Path:
         return WAITING_DIR / f"{self.id}.json"
@@ -165,6 +180,7 @@ class Waiting:
         WAITING_DIR.mkdir(parents=True, exist_ok=True)
         tmp = self.file().with_suffix(".tmp")
         tmp.write_text(json.dumps(asdict(self), indent=1))
+        tmp.chmod(0o600)
         tmp.replace(self.file())
 
     def drop(self) -> None:
@@ -191,6 +207,8 @@ def waiting() -> list[Waiting]:
             item = Waiting(**json.loads(f.read_text()))
         except Exception:
             continue
+        if not (item.audio.endswith(".wav") and item.markdown.endswith(".md")):
+            continue  # not one vlow wrote
         if not Path(item.audio).is_file():
             f.unlink(missing_ok=True)
             continue
@@ -230,12 +248,32 @@ def transcribe(item: Waiting) -> Path:
 
     audio = Path(item.audio)
     md = Path(item.markdown)
-    text = transcribe_file(audio, name_speakers=name_speakers())  # known_words apply
+
+    def submitted(remote_id: str) -> None:
+        item.remote_id = remote_id
+        item.save()
+
+    text = transcribe_file(  # known_words apply
+        audio, name_speakers=name_speakers(),
+        resume_id=item.remote_id or None, on_submitted=submitted)
     md.parent.mkdir(parents=True, exist_ok=True)
     tmp = md.with_suffix(".md.tmp")
-    tmp.write_text(text, encoding="utf-8")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
     tmp.replace(md)
     return md
+
+
+def forget_remote(item: Waiting) -> None:
+    """A meeting given up on leaves nothing at AssemblyAI (unless kept)."""
+    if not item.remote_id:
+        return
+    from .config import aai_keep_remote
+    from .transcribe_aai import delete_remote
+
+    if aai_keep_remote() or delete_remote(item.remote_id):
+        item.remote_id = ""
 
 
 def run_waiting(*, force: bool = False, notify=None, is_online=online) -> int:
@@ -261,6 +299,7 @@ def run_waiting(*, force: bool = False, notify=None, is_online=online) -> int:
                 break
             if item.attempts >= MAX_ATTEMPTS or force:
                 item.state = "failed"
+                forget_remote(item)
             item.save()
             if notify:
                 notify("failed", item, item.last_error)

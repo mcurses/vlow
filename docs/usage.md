@@ -267,17 +267,21 @@ Stop it like any recording (double tap, or **Stop & Transcribe**). Nothing
 is pasted. vlow sends the audio to AssemblyAI in the background, with the
 speakers told apart and, unless `meeting_name_speakers = false`, named from
 what is said; `known_words` help with names and terms. A notification says
-when the transcript is ready, and clicking it opens the file. Meetings need
-an AssemblyAI key whatever backend dictation uses; without one, the third
-tap says so in the caption and the recording stays an ordinary dictation.
+when the transcript is ready, and clicking it opens the file. Meetings
+always go to AssemblyAI, also when dictation runs on this Mac; without a
+key, the third tap says so in the caption and the recording stays an
+ordinary dictation. Every meeting starts with the caption
+"Meeting → AssemblyAI EU · Esc undoes".
 
-A third tap by mistake: stop the recording as usual. Nothing is pasted, and
-the audio is kept in the meetings folder; **Discard Recording** stops a
-meeting without transcribing it, the audio still kept. Escape does nothing
-during a meeting, so one stray key can't throw it away.
+A third tap by mistake: press **Escape** within the first 30 seconds. The
+recording turns back into the dictation it started as, nothing is uploaded,
+and stopping it pastes as usual. Stopping a meeting the usual way (double
+tap, **Stop & Transcribe**, Option+Return) uploads it. Later, Escape does
+nothing, so one stray key can't throw an hour away; **Discard Recording**
+stops a meeting without uploading it and keeps the audio file.
 
 **Where it goes.** `meetings_dir` (default `~/Transcriptions`) is vlow's
-folder for meetings, created at the first one:
+folder for meetings, created at the first one if it doesn't exist:
 
 ```
 ~/Transcriptions/
@@ -294,8 +298,11 @@ at its next launch.
 region set by `aai_region` (EU by default), and, for naming the speakers,
 AssemblyAI's LLM gateway reads the transcript there. Once the transcript is
 back, vlow deletes it at AssemblyAI with the uploaded audio, unless
-`aai_keep_remote` is set. The local audio file stays until you delete it.
-The first meeting's caption says where the audio goes.
+`aai_keep_remote` is set. The local audio file stays until you delete it;
+vlow writes meeting files readable by your user account only. If the
+connection drops while AssemblyAI works, vlow keeps the transcript's id and
+picks it up later instead of uploading the meeting again; a meeting given
+up on is deleted at AssemblyAI.
 
 **Offline.** When AssemblyAI can't be reached, a notification says the
 meeting is saved and will be transcribed later. vlow tries again every five
