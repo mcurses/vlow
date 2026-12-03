@@ -26,11 +26,15 @@ from .local_models import MODELS, ModelNotDownloaded, is_downloaded, local_path
 PARAKEET = MODELS["parakeet-tdt-0.6b-v3"]
 MIN_SAMPLES = 1600
 SAMPLE_RATE = 16000
-# Conformer attention is quadratic in sequence length; anything longer than
-# this is cut into overlapping chunks and merged on the overlap, the same way
-# parakeet_mlx's own file transcribe() does.
-CHUNK_SEC = 120.0
-OVERLAP_SEC = 15.0
+# Anything longer than this is cut into overlapping pieces and merged on the
+# overlap, the same way parakeet_mlx's own file transcribe() does. The piece
+# must stay short: decoded in one pass, a 57 s dictation lost three whole
+# sentences and a 196 s one (two 120 s pieces) lost one, with no sign of it in
+# the output; at 60 s the first still lost all three. Cut into 30 s pieces,
+# both came out complete. Local attention over the whole take was no cure:
+# it lost a third of the 196 s take.
+CHUNK_SEC = 30.0
+OVERLAP_SEC = 5.0
 
 _T = TypeVar("_T")
 _worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="parakeet")
