@@ -4,6 +4,7 @@
     vlow test [SECONDS]     record from the mic and print the transcript
     vlow transcribe FILE…   transcribe audio files and print the transcript
                             (--speakers: Markdown with who said what, when)
+    vlow transcripts find FILE…  has this audio been transcribed, and where to
     vlow selftest           check this install can load everything it needs
     vlow start|stop|restart control the background vlow (launchd)
     vlow status|logs        is it running, and what has it been saying
@@ -62,10 +63,13 @@ def transcribe_files(paths: list[str], out_path: str | None = None) -> int:
     """Transcribe each file with the configured backend. Transcripts go to
     stdout (or --output); progress and errors go to stderr, so the output
     stays pipeable. Returns the process exit code."""
+    from pathlib import Path
+
     from .audio import SAMPLE_RATE, load_file
     from .transcribe import transcribe
 
     chunks: list[str] = []
+    done: list[str] = []
     failed = 0
     for path in paths:
         try:
@@ -92,6 +96,7 @@ def transcribe_files(paths: list[str], out_path: str | None = None) -> int:
         # Only label the files when there is more than one, so the common
         # single-file call stays a clean transcript you can pipe onward.
         chunks.append(f"# {os.path.basename(path)}\n{text}" if len(paths) > 1 else text)
+        done.append(path)
 
     if not chunks:
         return 1
@@ -100,6 +105,10 @@ def transcribe_files(paths: list[str], out_path: str | None = None) -> int:
         with open(out_path, "w") as f:
             f.write(result)
         print(f"[vlow] wrote {out_path}", file=sys.stderr)
+        from .transcripts import note
+
+        for path in done:
+            note(Path(path), Path(out_path))
     else:
         sys.stdout.write(result)
     return 1 if failed else 0
@@ -111,6 +120,7 @@ def transcribe_speakers(args) -> int:
     from pathlib import Path
 
     from .transcribe_speakers import transcribe_file
+    from .transcripts import note
 
     def split(s: str | None) -> list[str]:
         return [t.strip() for t in (s or "").split(",") if t.strip()]
@@ -123,6 +133,7 @@ def transcribe_speakers(args) -> int:
         out_dir.mkdir(parents=True, exist_ok=True)
 
     docs: list[str] = []
+    done: list[Path] = []
     failed = 0
     for f in args.files:
         src = Path(f).expanduser()
@@ -150,14 +161,18 @@ def transcribe_speakers(args) -> int:
             dest = out_dir / (Path(src.name).stem + ".md")
             dest.write_text(md, encoding="utf-8")
             print(f"[vlow] wrote {dest}", file=sys.stderr)
+            note(src, dest)
         else:
             docs.append(md)
+            done.append(src)
 
     if docs:
         result = "\n".join(docs)
         if args.output:
             Path(args.output).expanduser().write_text(result, encoding="utf-8")
             print(f"[vlow] wrote {args.output}", file=sys.stderr)
+            for src in done:
+                note(src, Path(args.output))
         else:
             sys.stdout.write(result)
     return 1 if failed else 0
@@ -339,6 +354,15 @@ def _parser() -> argparse.ArgumentParser:
         help="keep the models, recordings, settings and logs",
     )
 
+    ts = sub.add_parser(
+        "transcripts", help="has vlow transcribed this audio before? (find FILE)",
+        description="find: hash each FILE and list its stored copies and transcripts that still exist. "
+        "The record holds only the audio's hash, the two paths and the time.",
+    )
+    ts.add_argument("action", choices=("find",))
+    ts.add_argument("files", nargs="+", metavar="FILE")
+    ts.add_argument("--json", action="store_true", help="answer as JSON (one object, or a list for several files)")
+
     tr = sub.add_parser("transcribe", help="transcribe audio files")
     tr.add_argument("files", nargs="+", metavar="FILE", help="any format ffmpeg can decode")
     tr.add_argument("-o", "--output", metavar="PATH", help="write to a file instead of stdout")
@@ -391,6 +415,10 @@ def main() -> None:
 
         print(_json.dumps(board.collect(), indent=2, ensure_ascii=False))
         sys.exit(0)
+    if args.command == "transcripts":
+        from . import transcripts
+
+        sys.exit(transcripts.cli(args.files, args.json))
     if args.command == "board":
         sys.exit(_board(args.action, args.board))
     if args.command == "uninstall":

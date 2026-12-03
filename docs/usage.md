@@ -172,6 +172,7 @@ vlow                      # run the menubar app
 vlow test                 # record 4s from the mic, print the transcript
 vlow test 8               # ... for 8 seconds
 vlow transcribe talk.m4a  # transcribe a file to stdout
+vlow transcripts find talk.m4a   # transcribed before? stored copies and transcripts
 vlow status               # is vlow running (every running copy), and what did it last say
 vlow selftest             # check this install can load everything it needs
 vlow logs                 # follow the log (Ctrl-C to stop)
@@ -252,6 +253,35 @@ What leaves your Mac, all in the region set by `aai_region` (EU by default):
   naming result go with it, unless `aai_keep_remote` is set. If writing the
   file then fails, run it again: the audio is still on your Mac. If the delete fails, vlow prints
   the transcript id so you can delete it by hand.
+
+### Has this audio been transcribed before?
+
+```bash
+vlow transcripts find recording.m4a          # stored copies and transcripts, in words
+vlow transcripts find --json recording.m4a   # the same as JSON, for scripts
+```
+
+vlow recognises the audio by its content, not its name, so a copy under a
+different name counts. It answers with:
+
+- the stored copies: files with the same content in the audio folder of
+  `meetings_dir` (`~/Transcriptions/audio` by default), including ones stored
+  before vlow kept a record;
+- the transcripts made from it that still exist, plus a meeting's Markdown
+  next to its audio;
+- transcripts it once wrote that are gone ("transcript was at X, gone").
+
+Each time vlow writes a transcript to a file (`--out-dir`, `-o`, or a
+meeting), it appends one line to `~/Library/Application Support/vlow/transcribed.jsonl`.
+The line holds the audio's SHA-256, the audio path, the transcript path and the time,
+and nothing else. A transcript printed to stdout is not recorded, because vlow
+does not know where it ends up; neither is dictation, which keeps no
+transcript file. The record is only a hint: `find` checks every path against
+the disk before it answers.
+
+`--json` prints one object per file (a list when several are given):
+`audio`, `sha256`, `stored` (paths), `transcripts` and `gone` (each
+`{transcript, audio, at}`).
 
 Set `VLOW_DEBUG=1` to print hotkey diagnostics while the app runs.
 

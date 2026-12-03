@@ -141,6 +141,7 @@ src/vlow/
 ├── transcribe_aai.py  cloud universal-3.5-pro/2 via the AssemblyAI SDK
 ├── transcribe_speakers.py  `transcribe --speakers`: AssemblyAI speaker labels → Markdown
 ├── meeting.py         meeting mode: audio to disk while recording, waiting list, retries
+├── transcripts.py     record of transcribed audio by hash; `transcripts find`
 ├── stream_aai.py      live AssemblyAI Universal Streaming session (hold gesture)
 ├── stream_mlx.py      on-device streaming via parakeet-mlx, LocalAgreement commits
 ├── hotkey.py          double-tap + hold detectors over NSEvent flagsChanged

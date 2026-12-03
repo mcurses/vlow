@@ -262,6 +262,9 @@ def transcribe(item: Waiting) -> Path:
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
     tmp.replace(md)
+    from .transcripts import note
+
+    note(audio, md)
     return md
 
 
