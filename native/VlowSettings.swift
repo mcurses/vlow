@@ -229,6 +229,7 @@ private struct ShortcutRecorder: View {
 private struct SettingsView: View {
     @ObservedObject var model: VlowSettingsModel
     @State private var selectedWord: KnownWord.ID?
+    @FocusState private var focusedWord: KnownWord.ID?
 
     /// Mirrors VlowApp._streaming_engine: only Parakeet can stream on-device,
     /// and an explicit on-device backend never silently falls back to cloud.
@@ -486,16 +487,33 @@ private struct SettingsView: View {
             }
 
             Section {
-                List(selection: $selectedWord) {
-                    ForEach($model.words) { $word in
-                        TextField("Word or name", text: $word.text)
-                            .textFieldStyle(.plain)
+                ScrollViewReader { scroller in
+                    List(selection: $selectedWord) {
+                        ForEach($model.words) { $word in
+                            TextField("Word or name", text: $word.text)
+                                .textFieldStyle(.plain)
+                                .focused($focusedWord, equals: word.id)
+                                .id(word.id)
+                        }
+                    }
+                    .frame(minHeight: 120, maxHeight: 160)
+                    .alternatingRowBackgrounds()
+                    // The new row lands below the list's visible part once it
+                    // holds more than a few words: bring it into view and put
+                    // the cursor in it, or the plus seems to do nothing.
+                    .onChange(of: selectedWord) { _, id in
+                        guard let id, model.words.first(where: { $0.id == id })?
+                            .text.trimmingCharacters(in: .whitespaces).isEmpty == true else { return }
+                        withAnimation { scroller.scrollTo(id, anchor: .bottom) }
+                        DispatchQueue.main.async { focusedWord = id }
                     }
                 }
-                .frame(minHeight: 120, maxHeight: 160)
-                .alternatingRowBackgrounds()
                 HStack(spacing: 0) {
                     Button {
+                        if let empty = model.words.first(where: { $0.text.trimmingCharacters(in: .whitespaces).isEmpty }) {
+                            selectedWord = empty.id  // one blank row at a time
+                            return
+                        }
                         let w = KnownWord(text: "")
                         model.words.append(w)
                         selectedWord = w.id
