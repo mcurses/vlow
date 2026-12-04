@@ -65,10 +65,6 @@ def source_checkout() -> Path | None:
     return repo_root()
 
 
-def can_update() -> bool:
-    return can_self_update() or source_checkout() is not None
-
-
 def install_kind() -> str:
     """"bundle" | "source" | "none" — which install() path applies."""
     if can_self_update():

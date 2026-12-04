@@ -60,9 +60,10 @@ you were.
 - **Updates.** vlow checks GitHub Releases once a day. One click downloads the
   new version, replaces the app and relaunches.
 
-> **About "no network":** that only holds for the on-device backend. In *auto*
-> mode, recordings over the threshold are uploaded to AssemblyAI, and normal
-> dictation goes past a minute fairly often. See
+> **About "no network":** that only holds for dictation with the on-device
+> backend. In *auto* mode, recordings over the threshold are uploaded to
+> AssemblyAI, and normal dictation goes past a minute fairly often. A meeting
+> (three taps) is always uploaded to AssemblyAI, whatever the backend. See
 > [Configuration](docs/configuration.md#transcription-backends).
 
 ## Also a CLI
@@ -75,8 +76,9 @@ vlow transcribe interview.m4a > interview.txt
 uses the same backend and known words as dictation. For meetings,
 `--speakers` writes Markdown with who said what and when
 ([Usage](docs/usage.md#meetings-who-said-what-when)); in the app, three taps
-record a meeting in the room and transcribe it the same way
-([Meetings](docs/usage.md#meetings-in-the-room)). The same command also
+record a meeting in the room and transcribe it the same way, which always
+uploads the meeting to AssemblyAI; Escape within 30 seconds turns it back
+into a dictation ([Meetings](docs/usage.md#meetings-in-the-room)). The same command also
 controls the running app: `vlow status`, `vlow logs`, `vlow restart`. On first
 launch vlow links itself into `~/.local/bin`, so no sudo is needed; see
 [Usage](docs/usage.md#getting-vlow-on-your-path) if that folder isn't on your
