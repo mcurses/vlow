@@ -36,6 +36,8 @@ struct SettingsData: Codable, Equatable {
     var aai_keep_remote = false
     var known_words: [String] = []
     var check_updates = true
+    var install_updates_when_idle = false
+    var last_auto_update = ""
     var start_at_login = false
     var cli_state = "ok"  // ok | missing | stale | foreign | unavailable
     var cli_link = ""
@@ -564,6 +566,15 @@ private struct SettingsView: View {
                     }
                 }
                 Toggle("Check for updates automatically", isOn: $model.data.check_updates)
+                Toggle(isOn: $model.data.install_updates_when_idle) {
+                    Text("Install updates when vlow is idle")
+                    Text(model.data.last_auto_update.isEmpty
+                         ? "No dialog: a found update is installed after 10 minutes without dictation, and vlow tells you afterwards what it installed."
+                         : model.data.last_auto_update)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .disabled(!model.data.check_updates)
             } header: {
                 Text("Updates")
             } footer: {

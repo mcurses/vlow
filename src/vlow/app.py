@@ -134,6 +134,7 @@ def _on_notification_click(info) -> None:
 
 
 MEETING_RETRY_SEC = 300  # while meetings wait, try again this often
+UPDATE_IDLE_SEC = 600  # "install updates when idle": this long without a state change
 MEETING_UNDO_SEC = 30  # Escape this early turns a meeting back into a dictation
 MEETING_NOTICE_SEC = 5  # how long each meeting's start says where the audio goes
 
@@ -224,6 +225,7 @@ class VlowApp(rumps.App):
         self._download_line = ""  # the state line while that download runs
         self._update_busy = False
         self._update_offered: str | None = None  # version already shown by the auto-check
+        self._last_active = time.monotonic()  # last state change: an idle install waits on it
         # Batch transcriptions run here, so stopping a recording never blocks
         # the hotkey. Callbacks land on worker threads; _on_queue_change hops
         # to the main thread itself.
@@ -488,7 +490,32 @@ class VlowApp(rumps.App):
         if not interactive and self._update_offered == info["latest"]:
             return
         self._update_offered = info["latest"]
+        if (not interactive and updater.install_kind() != "none"
+                and settings_mod.current().get("install_updates_when_idle", False)):
+            # The person allowed this beforehand: no dialog, install once idle.
+            threading.Thread(target=self._install_when_idle, args=(info,), daemon=True).start()
+            return
+        _log(f"waited-for-you: update {info['latest']} offered")
         on_main_thread(lambda: self._offer_update(info))
+
+    def _is_idle(self) -> bool:
+        return (self._state is State.IDLE and not self._queue.is_busy()
+                and self._meeting_writer is None
+                and time.monotonic() - self._last_active >= UPDATE_IDLE_SEC)
+
+    def _install_when_idle(self, info: dict) -> None:
+        """Install `info` unasked once nothing has happened for a while. The
+        relaunched vlow says what it installed (updater.note_auto_update)."""
+        _log(f"update {info['latest']}: installing it once vlow has been idle "
+             f"{UPDATE_IDLE_SEC // 60} min")
+        while not self._is_idle():
+            time.sleep(30)
+            if not settings_mod.current().get("install_updates_when_idle", False):
+                _log(f"update {info['latest']}: install when idle turned off; offering it instead")
+                self._update_offered = None
+                return
+        updater.note_auto_update(info)
+        self._install_update(info)
 
     def _offer_update(self, info: dict) -> None:
         kind = updater.install_kind()
@@ -541,6 +568,7 @@ class VlowApp(rumps.App):
         except updater.UpdateError as e:
             msg = str(e)
             _log(f"update failed: {msg}")
+            updater.note_auto_update(None)
             self._update_busy = False
             self._set_update_progress(None, f"Update failed: {msg}", visible=False)
             on_main_thread(lambda: self._set_status_icon("idle" if self._ready else "error"))
@@ -567,8 +595,20 @@ class VlowApp(rumps.App):
         self._set_update_progress(None, text, visible=False)
 
     def _auto_update_loop(self) -> None:
-        """Daily background check, opt-out via Settings → Updates."""
-        time.sleep(45)  # let warmup and the first-run prompts settle
+        """Daily background check, opt-out via Settings → Updates. First,
+        say what an unasked install did before this launch."""
+        time.sleep(5)
+        note = updater.take_auto_update_note()
+        if note:
+            _log(f"updated by itself: {note.get('from')} → {note['to']} (install when idle)")
+            rumps.notification(
+                f"vlow updated itself to {note['to']}",
+                f"From {note.get('from') or 'the previous version'}, while you weren't dictating.",
+                "Click for what's new. To be asked first, turn off "
+                "Settings → Updates → Install updates when vlow is idle.",
+                data={"open": note.get("notes_url") or updater.RELEASES_URL},
+            )
+        time.sleep(40)  # let warmup and the first-run prompts settle
         while True:
             try:
                 if settings_mod.current().get("check_updates", True):
@@ -973,6 +1013,7 @@ class VlowApp(rumps.App):
     def _to_state(self, new: "State", why: str) -> None:
         _log(f"state: {self._state.value} → {new.value} ({why})")
         self._state = new
+        self._last_active = time.monotonic()
         # Option+Return+Return only means "send" while a recording runs; the
         # tap that swallows those keys is off the rest of the time.
         if self._submit_tap is not None:

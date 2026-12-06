@@ -141,6 +141,7 @@ known_words = ["Kubernetes", "vlow"]    # bias all backends toward these names
 meetings_dir = "~/Transcriptions"   # meeting transcripts; their audio in its audio/ folder
 meeting_name_speakers = true        # meetings: AssemblyAI puts names to the speakers
 check_updates = true        # daily GitHub Releases check
+install_updates_when_idle = false   # install a found update without asking, once idle
 stream_to_start_tab = false # meum: a held stream keeps feeding the tab it started in
 board = ""                  # vinea board the running vlow feeds; set by `vlow board connect`
 ```

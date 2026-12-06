@@ -40,6 +40,7 @@ DEFAULTS: dict = {
     "meetings_dir": "~/Transcriptions",  # meeting transcripts; audio in its audio/ folder
     "meeting_name_speakers": True,  # ask AssemblyAI to put names to the speakers
     "check_updates": True,
+    "install_updates_when_idle": False,  # install a found update unasked once vlow is idle
     "board": "",  # vinea board fed by the running vlow; empty = none
 }
 
@@ -88,9 +89,10 @@ def current() -> dict:
     out["cli_on_path"] = link["on_path"]
     out["cli_path_line"] = link["path_line"]
 
-    from .updater import current_version  # local import: updater pulls in AppKit lazily
+    from .updater import current_version, last_auto_update  # local: updater pulls in AppKit lazily
 
     out["app_version"] = current_version()
+    out["last_auto_update"] = last_auto_update()
     # Read-only facts the window explains: what macOS does with the Fn key
     # itself, and where the recordings are kept.
     from .describe import fn_key_action
@@ -170,6 +172,8 @@ def normalize(data: dict) -> dict:
     out["meeting_name_speakers"] = _bool(
         data.get("meeting_name_speakers", DEFAULTS["meeting_name_speakers"]))
     out["check_updates"] = _bool(data.get("check_updates", DEFAULTS["check_updates"]))
+    out["install_updates_when_idle"] = _bool(
+        data.get("install_updates_when_idle", DEFAULTS["install_updates_when_idle"]))
     board = str(data.get("board") or "").strip()
     if board and (board.count("/") != 2 or not all(board.split("/"))):
         raise ValueError(f"board must be <owner>/<project>/<board>, got {board!r}")

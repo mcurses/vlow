@@ -42,3 +42,24 @@ def test_bundle_version_reads_the_staged_app(tmp_path):
         plistlib.dump({"CFBundleShortVersionString": "0.3.0"}, f)
     assert updater._bundle_version(app) == "0.3.0"
     assert not updater.is_newer(updater._bundle_version(app), "0.3.1")
+
+
+def test_an_unasked_install_is_told_once_after_the_relaunch(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater, "AUTO_NOTE", tmp_path / "auto-update.json")
+    monkeypatch.setattr(updater, "current_version", lambda: "0.9.0")
+    updater.note_auto_update({"current": "0.8.0", "latest": "0.9.0", "notes_url": "u"})
+    assert updater.last_auto_update() == ""  # not shown yet
+    note = updater.take_auto_update_note()
+    assert note["from"] == "0.8.0" and note["to"] == "0.9.0"
+    assert updater.take_auto_update_note() is None  # once
+    assert updater.last_auto_update().startswith("Last installed by itself: 0.9.0")
+
+
+def test_a_failed_unasked_install_leaves_no_note(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater, "AUTO_NOTE", tmp_path / "auto-update.json")
+    monkeypatch.setattr(updater, "current_version", lambda: "0.8.0")
+    updater.note_auto_update({"current": "0.8.0", "latest": "0.9.0"})
+    updater.note_auto_update(None)
+    assert updater.take_auto_update_note() is None and updater.last_auto_update() == ""
+    updater.note_auto_update({"current": "0.8.0", "latest": "0.9.0"})
+    assert updater.take_auto_update_note() is None  # relaunched on the old version

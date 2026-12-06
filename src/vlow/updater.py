@@ -25,6 +25,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -93,6 +94,62 @@ def current_version() -> str:
         return version("vlow")
     except Exception:
         return "0"
+
+
+# What vlow installed without asking (Settings → Install updates when idle):
+# written just before the install, read by the relaunched vlow, which says
+# so once and keeps the line for Settings to show.
+AUTO_NOTE = Path.home() / "Library" / "Application Support" / "vlow" / "auto-update.json"
+
+
+def note_auto_update(info: dict | None) -> None:
+    """Before an unasked install: what is being installed. None: it failed."""
+    try:
+        if info is None:
+            note = _read_auto_note()
+            if note and not note.get("shown"):
+                AUTO_NOTE.unlink(missing_ok=True)
+            return
+        AUTO_NOTE.parent.mkdir(parents=True, exist_ok=True)
+        AUTO_NOTE.write_text(json.dumps({
+            "from": info.get("current", ""), "to": info["latest"],
+            "notes_url": info.get("notes_url", RELEASES_URL),
+            "at": datetime.now().isoformat(timespec="minutes"), "shown": False,
+        }))
+    except Exception:
+        pass
+
+
+def _read_auto_note() -> dict | None:
+    try:
+        note = json.loads(AUTO_NOTE.read_text())
+        return note if isinstance(note, dict) and note.get("to") else None
+    except Exception:
+        return None
+
+
+def take_auto_update_note() -> dict | None:
+    """At launch: the unasked install that led here, once; else None."""
+    note = _read_auto_note()
+    if not note or note.get("shown"):
+        return None
+    if note["to"] != current_version():  # the install did not take
+        AUTO_NOTE.unlink(missing_ok=True)
+        return None
+    note["shown"] = True
+    try:
+        AUTO_NOTE.write_text(json.dumps(note))
+    except Exception:
+        pass
+    return note
+
+
+def last_auto_update() -> str:
+    """For Settings: the last update vlow installed by itself, in words."""
+    note = _read_auto_note()
+    if not note or not note.get("shown"):
+        return ""
+    return f"Last installed by itself: {note['to']} ({note.get('at', '').replace('T', ' ')})"
 
 
 def _version_key(v: str) -> tuple:
