@@ -31,8 +31,9 @@ is missing when vlow starts and the backend needs it (on-device or auto),
 vlow downloads it by itself: a notification says the size once, and the
 menu's top line and the icon's tooltip show the progress. Until it is done,
 a double tap records nothing and a notification says so. Other models, and
-a model you removed, are fetched only when you click **Download…**; if the
-download fails, the warning icon says so and that button retries.
+a model you removed (also after a relaunch), are fetched only when you click
+**Download…**; if the download fails, the warning icon says so and that
+button retries.
 
 | Model | Weights | Size | Languages | Speed | Mixing languages |
 |---|---|---|---|---|---|

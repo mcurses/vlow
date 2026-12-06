@@ -2,9 +2,10 @@
 how big are they, fetch them with progress.
 
 Both models resolve through the Hugging Face cache (~/.cache/huggingface/hub).
-Nothing here downloads implicitly — the app asks the user first (Settings →
-On-device model → Download) so a fresh install never pulls gigabytes behind
-their back.
+Nothing here downloads implicitly. The app fetches the model the chosen
+backend needs once by itself, saying so and the size; a model the person
+removed, or whose download failed, waits for Settings → On-device model →
+Download (`note_removed` / `was_removed`).
 """
 
 import os
@@ -297,4 +298,25 @@ def download(model: LocalModel, on_status: StatusCallback) -> None:
             if v is not None:
                 os.environ[k] = v
     _active = None
+    _removed_marker(model).unlink(missing_ok=True)
     on_status(status(model))
+
+
+REMOVED_DIR = Path.home() / "Library" / "Application Support" / "vlow" / "models-removed"
+
+
+def _removed_marker(model: LocalModel) -> Path:
+    return REMOVED_DIR / model.key
+
+
+def note_removed(model: LocalModel) -> None:
+    """Remember across launches that this model must not download by itself."""
+    try:
+        REMOVED_DIR.mkdir(parents=True, exist_ok=True)
+        _removed_marker(model).touch()
+    except OSError:
+        pass
+
+
+def was_removed(model: LocalModel) -> bool:
+    return _removed_marker(model).exists()

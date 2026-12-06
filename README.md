@@ -59,8 +59,9 @@ you were.
   words, start at login.
 - **Updates.** vlow checks GitHub Releases once a day. One click downloads the
   new version, replaces the app and relaunches. Or turn on *Install updates
-  when vlow is idle*: no dialog, the update goes in after ten quiet minutes,
-  and the relaunched vlow tells you which version it installed.
+  when vlow is idle* (downloaded app only): no dialog, the update goes in
+  after ten quiet minutes, never during a recording or a meeting upload, and
+  the relaunched vlow tells you which version it installed.
 
 > **About "no network":** that only holds for dictation with the on-device
 > backend. In *auto* mode, recordings over the threshold are uploaded to

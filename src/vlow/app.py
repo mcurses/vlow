@@ -222,6 +222,7 @@ class VlowApp(rumps.App):
         self._replay = ReplayHotkey(lambda: self._last_text, self._config.get("repaste_hotkey", ""))
         self._ready = False
         self._model_prompted = False  # the missing model is fetched by itself once per run
+        self._meeting_running = False
         self._download_line = ""  # the state line while that download runs
         self._update_busy = False
         self._update_offered: str | None = None  # version already shown by the auto-check
@@ -490,7 +491,7 @@ class VlowApp(rumps.App):
         if not interactive and self._update_offered == info["latest"]:
             return
         self._update_offered = info["latest"]
-        if (not interactive and updater.install_kind() != "none"
+        if (not interactive and updater.install_kind() == "bundle"
                 and settings_mod.current().get("install_updates_when_idle", False)):
             # The person allowed this beforehand: no dialog, install once idle.
             threading.Thread(target=self._install_when_idle, args=(info,), daemon=True).start()
@@ -500,7 +501,7 @@ class VlowApp(rumps.App):
 
     def _is_idle(self) -> bool:
         return (self._state is State.IDLE and not self._queue.is_busy()
-                and self._meeting_writer is None
+                and self._meeting_writer is None and not self._meeting_running
                 and time.monotonic() - self._last_active >= UPDATE_IDLE_SEC)
 
     def _install_when_idle(self, info: dict) -> None:
@@ -569,6 +570,7 @@ class VlowApp(rumps.App):
             msg = str(e)
             _log(f"update failed: {msg}")
             updater.note_auto_update(None)
+            self._update_offered = None  # the next daily check offers it again
             self._update_busy = False
             self._set_update_progress(None, f"Update failed: {msg}", visible=False)
             on_main_thread(lambda: self._set_status_icon("idle" if self._ready else "error"))
@@ -606,7 +608,8 @@ class VlowApp(rumps.App):
                 f"From {note.get('from') or 'the previous version'}, while you weren't dictating.",
                 "Click for what's new. To be asked first, turn off "
                 "Settings → Updates → Install updates when vlow is idle.",
-                data={"open": note.get("notes_url") or updater.RELEASES_URL},
+                data={"open": note["notes_url"] if str(note.get("notes_url", "")).startswith(
+                    updater.RELEASES_URL) else updater.RELEASES_URL},
             )
         time.sleep(40)  # let warmup and the first-run prompts settle
         while True:
@@ -637,6 +640,7 @@ class VlowApp(rumps.App):
         except Exception as e:
             _log(f"{model.key} download failed: {e}")
             self._download_line = ""
+            local_models.note_removed(model)  # a failed download is not retried unasked
             rumps.notification("vlow", f"{model.display} download failed", str(e))
             if not self._ready and model.key == local_models.selected_key():
                 why = f"{model.display} download failed: Settings → On-device model → Download"
@@ -667,6 +671,7 @@ class VlowApp(rumps.App):
             # fetched again on its own; Settings → Download brings it back.
             self._ready = False
             self._model_prompted = True
+            local_models.note_removed(model)  # and not after a relaunch either
             on_main_thread(lambda: self._set_status_icon("loading"))
             self._warmup()
         else:
@@ -1067,7 +1072,7 @@ class VlowApp(rumps.App):
             elif self._needs_model() and not local_models.is_downloaded(local_models.selected()):
                 model = local_models.selected()
                 size = f"about {model.approx_bytes / 1e9:.1f} GB"
-                if not self._model_prompted:
+                if not self._model_prompted and not local_models.was_removed(model):
                     # The backend the person chose needs this model: fetch it
                     # now rather than wait for a click. Once per launch; if
                     # that fails, the Download button in Settings retries.
@@ -1140,6 +1145,11 @@ class VlowApp(rumps.App):
             pass  # the status item exists only once the app runs
 
     def _on_double_tap(self) -> None:
+        if self._update_busy and self._state == State.IDLE:
+            # The install ends in a relaunch, which would cut a new recording off.
+            rumps.notification("vlow is updating", "Nothing was recorded.",
+                               "vlow relaunches in a moment; dictate again then.")
+            return
         if not self._ready:
             self._say_not_ready()
             return
@@ -1531,12 +1541,15 @@ class VlowApp(rumps.App):
             force, self._meeting_force = self._meeting_force, False
             announce, self._meeting_announce = self._meeting_announce, False
             launch, at_launch = at_launch, False
+            self._meeting_running = True  # an update waits: a relaunch mid-upload uploads again
             try:
                 meeting.run_waiting(
                     force=force, at_launch=launch,
                     notify=lambda k, i, d: self._meeting_news(k, i, d, announce))
             except Exception as e:
                 _log(f"meeting transcription loop: {e!r}")
+            finally:
+                self._meeting_running = False
             self._refresh_meetings_item()
 
     def _meeting_news(self, kind: str, item, detail: str, announce: bool) -> None:

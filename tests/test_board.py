@@ -170,7 +170,7 @@ def test_render_definition_rejects_bad_ids(bad):
         board.render_definition(bad)
 
 
-@pytest.mark.parametrize("out, name", [("amo\n", "amo"), ("Max's MacBook Pro\n", "max-s-macbook-pro"), ("", "mac")])
+@pytest.mark.parametrize("out, name", [("amo\n", "amo"), ("Sam's MacBook Pro\n", "sam-s-macbook-pro"), ("", "mac")])
 def test_default_board_id_names_the_machine(monkeypatch, out, name):
     class R:
         stdout = out
