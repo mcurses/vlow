@@ -112,16 +112,12 @@ version, commits "Release X.Y.Z" with the notes, runs
 GitHub release with the DMG. If a later step fails, the same command
 resumes after the commit.
 
-Then set `version` and `sha256` (`shasum -a 256` of the DMG) in
-`Casks/vlow.rb` of the [mcurses/homebrew-vlow](https://github.com/mcurses/homebrew-vlow)
-tap.
-
 CI ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) runs
 the same script on `macos-26` runners for every `v*` tag, and *Run workflow*
 on the Actions tab builds a downloadable artifact. Without the signing
 secrets listed at the top of the workflow it only uploads the artifact and
 publishes nothing, so it cannot replace a signed DMG with an ad-hoc one. With
-those secrets it publishes the release and bumps the cask itself.
+those secrets it publishes the release.
 
 ## Layout
 
