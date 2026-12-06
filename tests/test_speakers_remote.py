@@ -33,20 +33,28 @@ class FakeTranscript:
 
     @staticmethod
     def get_by_id(tid):
+        if FakeAAI.unreachable:
+            raise ConnectionError("no route to host")
         if tid not in FakeAAI.remote:
-            raise KeyError(tid)
+            raise NotFound(tid)
         return FakeAAI.remote[tid]
+
+
+class NotFound(Exception):
+    status_code = 404
 
 
 class FakeAAI:
     remote: dict = {}
     uploads = 0
     drop_while_waiting = False
+    unreachable = False
 
 
 @pytest.fixture
 def aai(monkeypatch):
     FakeAAI.remote, FakeAAI.uploads, FakeAAI.drop_while_waiting = {}, 0, False
+    FakeAAI.unreachable = False
 
     class Transcriber:
         def __init__(self, config=None):
@@ -108,3 +116,20 @@ def test_a_resume_id_that_is_gone_uploads_again(aai, tmp_path):
     ids = []
     ts.transcribe_file(tmp_path / "m.wav", resume_id="t9", on_submitted=ids.append)
     assert aai.uploads == 1 and ids == ["t1"]
+
+
+def test_an_unreachable_resume_keeps_the_id_and_does_not_upload(aai, tmp_path):
+    ids = []
+    aai.remote["t7"] = FakeTranscript("t7")
+    aai.unreachable = True
+    with pytest.raises(ConnectionError):
+        ts.transcribe_file(tmp_path / "m.wav", resume_id="t7", on_submitted=ids.append)
+    assert aai.uploads == 0 and ids == [] and "t7" in aai.remote
+
+
+def test_a_failed_remote_transcript_is_deleted_before_uploading_again(aai, tmp_path):
+    ids = []
+    aai.remote["t7"] = FakeTranscript("t7", status=Status.error)
+    md = ts.transcribe_file(tmp_path / "m.wav", resume_id="t7", on_submitted=ids.append)
+    assert aai.uploads == 1 and ids == ["t1"] and aai.remote == {}
+    assert "remote copy deleted" in md

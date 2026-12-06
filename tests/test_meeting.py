@@ -171,7 +171,7 @@ def test_failures_count_until_given_up_and_force_retries(lists, monkeypatch):
     assert "bad audio" in item.last_error
     called = []
     monkeypatch.setattr(meeting, "transcribe", lambda i: called.append(i.id) or i.audio)
-    meeting.run_waiting(is_online=lambda: True)  # failed ones wait for a click
+    meeting.run_waiting(is_online=lambda: True)  # not due again yet
     assert called == []
     meeting.run_waiting(force=True, is_online=lambda: True)
     assert called == ["a"] and meeting.waiting() == []
@@ -199,7 +199,44 @@ def test_menu_line():
     one = [W("a", "a", "", state="waiting")]
     assert meeting.describe_waiting(one) == "1 meeting waiting to be transcribed"
     mixed = one * 2 + [W("c", "c", "", state="failed"), W("d", "d", "", state="recording")]
-    assert meeting.describe_waiting(mixed) == "2 meetings waiting to be transcribed; 1 failed, click to retry"
+    assert meeting.describe_waiting(mixed) == (
+        "2 meetings waiting to be transcribed; 1 failed, trying again every few hours")
+    stuck = [W("e", "e", "", state="failed", needs_you=True, last_error="AssemblyAI: bad audio\nmore")]
+    assert meeting.describe_waiting(stuck) == (
+        f"1 not transcribed after {meeting.GIVE_UP_DAYS} days (AssemblyAI: bad audio), click to retry")
+
+
+def test_a_failed_meeting_retries_by_itself_then_waits_for_you(lists, monkeypatch):
+    from datetime import timedelta
+
+    lists("a")
+    t0 = datetime(2026, 12, 6, 9, 0)
+    tries, news = [], []
+
+    def boom(i):
+        tries.append(i.id)
+        raise RuntimeError("AssemblyAI: bad audio")
+
+    monkeypatch.setattr(meeting, "transcribe", boom)
+    run = lambda at, **kw: meeting.run_waiting(
+        is_online=lambda: True, now=at, notify=lambda k, i, d: news.append(k), **kw)
+    for _ in range(meeting.MAX_ATTEMPTS):
+        run(t0)
+    assert news == ["failed"] and len(tries) == 3
+    run(t0 + timedelta(hours=1))
+    assert len(tries) == 3  # not due yet
+    run(t0 + timedelta(hours=1), at_launch=True)
+    assert len(tries) == 4  # a launch tries it
+    run(t0 + timedelta(hours=5))
+    assert len(tries) == 5 and news == ["failed"]  # retried quietly
+    run(t0 + timedelta(days=meeting.GIVE_UP_DAYS, hours=1))
+    (item,) = meeting.waiting()
+    assert item.needs_you and news == ["failed", "needs_you"] and len(tries) == 5
+    run(t0 + timedelta(days=9), at_launch=True)
+    assert len(tries) == 5  # now only a click retries it
+    run(t0 + timedelta(days=9), force=True)
+    (item,) = meeting.waiting()
+    assert len(tries) == 6 and not item.needs_you and item.failed_since.startswith("2026-12-15")
 
 
 def test_elapsed_caption():
@@ -267,3 +304,13 @@ def test_an_entry_with_foreign_paths_is_ignored(lists):
     item.markdown = "/etc/passwd"
     item.save()
     assert meeting.waiting() == []
+
+
+def test_deleting_a_waiting_meetings_audio_deletes_its_remote_copy(lists, monkeypatch):
+    item = lists("a")
+    item.remote_id = "t5"
+    item.save()
+    gone = []
+    monkeypatch.setattr(meeting, "forget_remote", lambda i: gone.append(i.remote_id))
+    __import__("pathlib").Path(item.audio).unlink()
+    assert meeting.waiting() == [] and gone == ["t5"]

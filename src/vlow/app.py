@@ -1454,14 +1454,17 @@ class VlowApp(rumps.App):
         for item in meeting.recover_interrupted(active):
             _log(f"meeting {item.id}: interrupted by a quit, transcribing what was recorded")
         self._meeting_kick.set()
+        at_launch = True  # failed meetings get one more try at each launch
         while True:
             self._meeting_kick.wait(MEETING_RETRY_SEC)
             self._meeting_kick.clear()
             force, self._meeting_force = self._meeting_force, False
             announce, self._meeting_announce = self._meeting_announce, False
+            launch, at_launch = at_launch, False
             try:
                 meeting.run_waiting(
-                    force=force, notify=lambda k, i, d: self._meeting_news(k, i, d, announce))
+                    force=force, at_launch=launch,
+                    notify=lambda k, i, d: self._meeting_news(k, i, d, announce))
             except Exception as e:
                 _log(f"meeting transcription loop: {e!r}")
             self._refresh_meetings_item()
@@ -1478,9 +1481,14 @@ class VlowApp(rumps.App):
                                    "It will be transcribed when you're back online.")
         elif kind == "failed":
             _log(f"meeting {item.id}: transcription failed ({item.attempts}x): {detail}")
-            if item.state == "failed":
-                rumps.notification("Meeting not transcribed", detail[:80],
-                                   "The audio is kept. vlow's menu → retry.")
+            rumps.notification("Meeting not transcribed yet", detail[:80],
+                               f"The audio is kept. vlow tries again every few hours for "
+                               f"{meeting.GIVE_UP_DAYS} days.")
+        elif kind == "needs_you":
+            _log(f"waited-for-you: meeting {item.id} still failing after "
+                 f"{meeting.GIVE_UP_DAYS} days ({item.attempts} tries): {detail}")
+            rumps.notification("Meeting still not transcribed", detail[:80],
+                               "vlow stopped retrying. Its menu → retry, once the cause is fixed.")
         self._refresh_meetings_item()
 
     def _refresh_meetings_item(self) -> None:

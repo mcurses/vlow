@@ -142,6 +142,12 @@ def _identify(transcript_id: str, hints: list[str], key: str, region: str) -> di
         return None
 
 
+def _gone(error: Exception) -> bool:
+    """AssemblyAI answered that the transcript does not exist (as opposed to
+    not answering at all)."""
+    return getattr(error, "status_code", None) in (400, 404)
+
+
 def transcribe_file(
     path: Path,
     *,
@@ -180,11 +186,24 @@ def transcribe_file(
     if resume_id:
         try:
             found = aai.Transcript.get_by_id(resume_id)
-            if found.status != aai.TranscriptStatus.error and (found.text or "") != "Deleted by user.":
-                transcript = found
-                log(f"{path.name}: picking up transcript {resume_id} at AssemblyAI")
         except Exception as e:
+            if not _gone(e):
+                # Offline or AssemblyAI unwell: the remote copy may well be
+                # there. Keep the id and let the caller try later, rather than
+                # upload the meeting a second time and lose the first copy.
+                raise
             log(f"{path.name}: transcript {resume_id} not found at AssemblyAI ({e}), uploading again")
+            found = None
+        if found is not None and (found.text or "") == "Deleted by user.":
+            found = None
+        elif found is not None and found.status == aai.TranscriptStatus.error:
+            log(f"{path.name}: transcript {resume_id} failed at AssemblyAI ({found.error}), uploading again")
+            if not keep and not delete_remote(resume_id):
+                log(f"could not delete transcript {resume_id} at AssemblyAI; delete it by hand")
+            found = None
+        if found is not None:
+            transcript = found
+            log(f"{path.name}: picking up transcript {resume_id} at AssemblyAI")
     if transcript is None:
         log(f"{path.name}: uploading to AssemblyAI ({region.upper()})…")
         transcript = aai.Transcriber(config=aai.TranscriptionConfig(**opts)).submit(str(path))

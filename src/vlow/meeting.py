@@ -38,9 +38,13 @@ from .config import AAI_REGIONS, aai_region, load
 
 SAMPLE_RATE = 16000
 SPILL_EVERY_SEC = 2.0
-# After this many failed runs while AssemblyAI was reachable, stop retrying
-# on our own: the menu offers a manual retry.
+# After this many failed runs in a row while AssemblyAI was reachable, a
+# meeting counts as failed: from then on it is tried at each launch and every
+# RETRY_FAILED_SEC. Still failing after GIVE_UP_DAYS, it stops and waits for
+# the person (one menu line with the cause, click to retry).
 MAX_ATTEMPTS = 3
+RETRY_FAILED_SEC = 3 * 3600
+GIVE_UP_DAYS = 3
 
 SUPPORT_DIR = Path.home() / "Library" / "Application Support" / "vlow"
 WAITING_DIR = SUPPORT_DIR / "meetings"
@@ -172,6 +176,9 @@ class Waiting:
     # AssemblyAI's transcript id once the audio is there: a retry picks the
     # transcript up by it instead of uploading the meeting again.
     remote_id: str = ""
+    failed_since: str = ""  # when it first counted as failed
+    last_try: str = ""
+    needs_you: bool = False  # retried for GIVE_UP_DAYS, now waits for a click
 
     def file(self) -> Path:
         return WAITING_DIR / f"{self.id}.json"
@@ -210,6 +217,12 @@ def waiting() -> list[Waiting]:
         if not (item.audio.endswith(".wav") and item.markdown.endswith(".md")):
             continue  # not one vlow wrote
         if not Path(item.audio).is_file():
+            # The audio was deleted by hand: what AssemblyAI holds of it goes too.
+            if item.remote_id:
+                try:
+                    forget_remote(item)
+                except Exception as e:
+                    print(f"[meeting] could not delete transcript {item.remote_id} at AssemblyAI ({e!r}); delete it by hand", flush=True)
             f.unlink(missing_ok=True)
             continue
         out.append(item)
@@ -279,16 +292,44 @@ def forget_remote(item: Waiting) -> None:
         item.remote_id = ""
 
 
-def run_waiting(*, force: bool = False, notify=None, is_online=online) -> int:
-    """Try every meeting that waits (and, with force, those that failed too).
-    `notify(kind, item, detail)` is told about "done", "offline" and
-    "failed". Returns how many are still waiting afterwards."""
-    items = [i for i in waiting() if i.state == "waiting" or (force and i.state == "failed")]
+def _age(stamp: str, now: datetime) -> float:
+    try:
+        return (now - datetime.fromisoformat(stamp)).total_seconds()
+    except ValueError:
+        return float("inf")
+
+
+def _due(item: Waiting, now: datetime, at_launch: bool) -> bool:
+    """A failed meeting is tried again on its own: at launch and every
+    RETRY_FAILED_SEC, until it has failed for GIVE_UP_DAYS."""
+    if item.needs_you:
+        return False
+    return at_launch or _age(item.last_try, now) >= RETRY_FAILED_SEC
+
+
+def run_waiting(*, force: bool = False, notify=None, is_online=online,
+                at_launch: bool = False, now: datetime | None = None) -> int:
+    """Try every meeting that waits, the failed ones that are due again (all
+    failed ones with force: the person clicked retry). `notify(kind, item,
+    detail)` is told about "done", "offline", "failed" (newly failed) and
+    "needs_you" (gave up after GIVE_UP_DAYS). Returns how many are still
+    waiting afterwards."""
+    now = now or datetime.now()
+    for item in waiting():
+        if (item.state == "failed" and not item.needs_you
+                and _age(item.failed_since or item.started, now) >= GIVE_UP_DAYS * 86400):
+            item.needs_you = True
+            item.save()
+            if notify:
+                notify("needs_you", item, item.last_error)
+    items = [i for i in waiting() if i.state == "waiting"
+             or (i.state == "failed" and (force or _due(i, now, at_launch)))]
     if items and not is_online():
         if notify:
             notify("offline", items[0], "")
         return len([i for i in waiting() if i.state != "recording"])
     for item in items:
+        was_failed = item.state == "failed"
         try:
             md = transcribe(item)
         except Exception as e:
@@ -300,11 +341,15 @@ def run_waiting(*, force: bool = False, notify=None, is_online=online) -> int:
                 if notify:
                     notify("offline", item, "")
                 break
-            if item.attempts >= MAX_ATTEMPTS or force:
+            item.last_try = now.isoformat(timespec="seconds")
+            if item.attempts >= MAX_ATTEMPTS or force or was_failed:
                 item.state = "failed"
+                if force or not item.failed_since:
+                    # A click starts the days of retrying over.
+                    item.failed_since, item.needs_you = item.last_try, False
                 forget_remote(item)
             item.save()
-            if notify:
+            if notify and not was_failed and item.state == "failed":
                 notify("failed", item, item.last_error)
             continue
         item.drop()
@@ -324,11 +369,16 @@ def elapsed_caption(seconds: float) -> str:
 def describe_waiting(items: list[Waiting]) -> str:
     """The menu line: empty when nothing waits."""
     waiting_n = sum(1 for i in items if i.state == "waiting")
-    failed_n = sum(1 for i in items if i.state == "failed")
+    retrying_n = sum(1 for i in items if i.state == "failed" and not i.needs_you)
+    stuck = [i for i in items if i.state == "failed" and i.needs_you]
     parts = []
     if waiting_n:
         parts.append(f"{waiting_n} meeting{'s' if waiting_n != 1 else ''} waiting to be transcribed")
-    if failed_n:
-        parts.append(f"{failed_n} failed, click to retry")
+    if retrying_n:
+        parts.append(f"{retrying_n} failed, trying again every few hours")
+    if stuck:
+        cause = stuck[0].last_error.splitlines()[0][:60] if stuck[0].last_error else "unknown error"
+        n = len(stuck)
+        parts.append(f"{n} not transcribed after {GIVE_UP_DAYS} days ({cause}), click to retry")
     return "; ".join(parts)
 

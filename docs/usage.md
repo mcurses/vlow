@@ -337,8 +337,12 @@ up on is deleted at AssemblyAI.
 **Offline.** When AssemblyAI can't be reached, a notification says the
 meeting is saved and will be transcribed later. vlow tries again every five
 minutes and at each launch, without asking; this applies only to meetings,
-never to dictations. After three failures with the connection up, it stops
-trying on its own: the menu line says so, and a click retries.
+never to dictations. After three failures in a row with the connection up,
+the meeting counts as failed: a notification says so, and vlow keeps trying
+at each launch and every three hours. A meeting still failing after three
+days stops there; the menu line names the cause, and a click retries it.
+If you delete a waiting meeting's audio, vlow also deletes what AssemblyAI
+holds of it.
 
 ## Recovery — the last three recordings are always on disk
 
