@@ -1,15 +1,24 @@
 <div align="center">
   <img src="assets/icon-1024.png" width="128" alt="">
   <h1>vlow</h1>
-  <p><strong>Voice dictation for macOS that runs on your Mac.</strong></p>
+  <p><strong>Meeting transcripts processed in the EU. Dictation that stays on your Mac.</strong></p>
   <br>
   <img src="assets/overlay.png" width="257" alt="vlow's recording overlay: a glass pill showing a live waveform">
 </div>
 
-Double-tap a modifier key, speak, double-tap again, and the text is pasted
-into the app you were in. Transcription runs on-device through MLX, so the
-default setup needs no network and no API key. Apple Silicon only; tested on
-macOS 26.
+Tap a key three times and vlow records the meeting in the room. AssemblyAI
+transcribes it on its EU servers, with who said what and when. The Markdown
+transcript lands in a folder on your Mac, and AssemblyAI's copy is deleted as
+soon as vlow has it. No bot joins anything, there is no vlow account and no
+vlow server: the only service involved is AssemblyAI, with your own key.
+
+**Meetings use the Mac's microphone:** they are for people in the same room.
+vlow does not record online calls.
+
+Dictation works the way local dictation does: double-tap a modifier key,
+speak, double-tap again, and the text is pasted into the app you were in. It
+runs on-device through MLX (Whisper or Parakeet), so it needs no network and
+no key. Apple Silicon only; tested on macOS 26.
 
 Grab the `.dmg` from [Releases](https://github.com/mcurses/vlow/releases)
 and drag it to Applications. The app bundles its own Python, MLX and overlay.
