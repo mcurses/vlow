@@ -132,8 +132,9 @@ holding can stream right now. The next line names the backend.
 The icon reflects state: vlow's mark idle, dimmed while loading, purple while recording,
 waveform transcribing, warning triangle error. The menu's top line and the
 icon's tooltip say the same in words, and for the warning triangle they name
-the reason ("Parakeet TDT 0.6B v3 not downloaded: Settings → On-device
-model"). A small floating overlay also
+the reason ("Parakeet TDT 0.6B v3 download failed: Settings → On-device
+model → Download"); while the model downloads, the top line shows its
+progress. A small floating overlay also
 shows the current state while you record.
 
 When a dictation ends up nowhere, a notification says why: the

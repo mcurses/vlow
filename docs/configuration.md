@@ -26,10 +26,13 @@ relaunch.
 ## On-device models
 
 Both run through MLX; pick one under **On-device model** and download either
-or both. Weights land in `~/.cache/huggingface/hub/` and are only fetched
-when you click **Download…** — vlow never pulls gigabytes in the background.
-If the selected model is missing when it is needed, vlow shows the warning
-icon, posts a notification and opens Settings.
+or both. Weights land in `~/.cache/huggingface/hub/`. If the selected model
+is missing when vlow starts and the backend needs it (on-device or auto),
+vlow downloads it by itself: a notification says the size once, and the
+menu's top line and the icon's tooltip show the progress. Until it is done,
+a double tap records nothing and a notification says so. Other models, and
+a model you removed, are fetched only when you click **Download…**; if the
+download fails, the warning icon says so and that button retries.
 
 | Model | Weights | Size | Languages | Speed | Mixing languages |
 |---|---|---|---|---|---|

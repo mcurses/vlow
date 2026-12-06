@@ -17,8 +17,8 @@ brew install --cask mcurses/vlow/vlow
 
 Or grab the `.dmg` from [Releases](https://github.com/mcurses/vlow/releases)
 and drag it to Applications. The app bundles its own Python, MLX and overlay.
-On first launch it opens Settings and asks you to download a model
-(~2.5–3 GB, once).
+On first launch it downloads the on-device model it needs (~2.5–3 GB,
+once); a notification says the size, and the menu shows the progress.
 
 ## How it works
 

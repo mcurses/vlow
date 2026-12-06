@@ -220,7 +220,8 @@ class VlowApp(rumps.App):
         self._frontmost = FrontmostTracker()  # last non-vlow app, for when vlow itself is active
         self._replay = ReplayHotkey(lambda: self._last_text, self._config.get("repaste_hotkey", ""))
         self._ready = False
-        self._model_prompted = False  # auto-open Settings for the download once per run
+        self._model_prompted = False  # the missing model is fetched by itself once per run
+        self._download_line = ""  # the state line while that download runs
         self._update_busy = False
         self._update_offered: str | None = None  # version already shown by the auto-check
         # Batch transcriptions run here, so stopping a recording never blocks
@@ -577,15 +578,31 @@ class VlowApp(rumps.App):
             time.sleep(24 * 3600)
 
     def _download_model(self, model: local_models.LocalModel) -> None:
+        shown = {"pct": -1}
+
         def push(st: dict) -> None:
             on_main_thread(lambda: set_model_status(st))
+            # While vlow waits for this model, the progress shows where the
+            # dictation state does: the menu's top line and the icon tooltip.
+            if (not self._ready and model.key == local_models.selected_key()
+                    and st.get("state") == "downloading"):
+                pct = int(st.get("progress", 0) * 100)
+                if pct != shown["pct"]:
+                    shown["pct"] = pct
+                    self._download_line = f"Downloading {model.display}… {pct}% ({st.get('detail', '')})"
+                    on_main_thread(lambda: self._status_key == "loading" and self._show_state_line("loading"))
 
         try:
             local_models.download(model, push)
         except Exception as e:
             _log(f"{model.key} download failed: {e}")
+            self._download_line = ""
             rumps.notification("vlow", f"{model.display} download failed", str(e))
+            if not self._ready and model.key == local_models.selected_key():
+                why = f"{model.display} download failed: Settings → On-device model → Download"
+                on_main_thread(lambda: self._set_status_icon("error", why))
             return
+        self._download_line = ""
         _log(f"{model.key} downloaded ({local_models.size_on_disk(model) / 1e9:.1f} GB)")
         if model.key == local_models.selected_key():
             rumps.notification("vlow", f"{model.display} ready", "Loading it now…")
@@ -606,9 +623,10 @@ class VlowApp(rumps.App):
         on_main_thread(lambda: set_model_status(local_models.status(model)))
         if model.key == local_models.selected_key() and self._needs_model():
             # The selected model is gone: drop readiness and let warmup run
-            # its missing-model path (icon, notification, Settings prompt).
+            # its missing-model path. The person just removed it, so it is not
+            # fetched again on its own; Settings → Download brings it back.
             self._ready = False
-            self._model_prompted = False
+            self._model_prompted = True
             on_main_thread(lambda: self._set_status_icon("loading"))
             self._warmup()
         else:
@@ -1006,20 +1024,28 @@ class VlowApp(rumps.App):
                             "streaming) or ASSEMBLYAI_API_KEY."
                         )
             elif self._needs_model() and not local_models.is_downloaded(local_models.selected()):
-                # Never pull gigabytes behind the user's back: point them at the
-                # Download button instead (and open Settings the first time).
                 model = local_models.selected()
-                _log(f"{model.key} not downloaded — waiting for the user")
+                size = f"about {model.approx_bytes / 1e9:.1f} GB"
+                if not self._model_prompted:
+                    # The backend the person chose needs this model: fetch it
+                    # now rather than wait for a click. Once per launch; if
+                    # that fails, the Download button in Settings retries.
+                    self._model_prompted = True
+                    _log(f"{model.key} not downloaded — downloading it now ({size})")
+                    self._download_line = f"Downloading {model.display}…"
+                    on_main_thread(lambda: self._set_status_icon("loading"))
+                    rumps.notification(
+                        f"vlow is downloading {model.display}",
+                        f"One-time download, {size}",
+                        "Dictation works once it's done. Until then a double tap "
+                        "records nothing and tells you so.",
+                    )
+                    if not local_models.is_downloading():
+                        threading.Thread(target=self._download_model, args=(model,), daemon=True).start()
+                    return
+                _log(f"waited-for-you: {model.key} not downloaded, waiting for Settings → Download")
                 why = f"{model.display} not downloaded: Settings → On-device model"
                 on_main_thread(lambda: self._set_status_icon("error", why))
-                rumps.notification(
-                    f"vlow needs {model.display}",
-                    f"One-time download, about {model.approx_bytes / 1e9:.1f} GB",
-                    "Open Settings → On-device model → Download.",
-                )
-                if not self._model_prompted:
-                    self._model_prompted = True
-                    on_main_thread(self._open_settings)
                 return
             else:
                 # toggle mode: mlx for batch; aai key needed for the hold gesture.
@@ -1058,7 +1084,7 @@ class VlowApp(rumps.App):
         """Say in words what the icon shows: the menu's top line and the
         icon's tooltip. The warning state names its reason."""
         text = {
-            "loading": "Loading the model…",
+            "loading": getattr(self, "_download_line", "") or "Loading the model…",
             "idle": "Ready",
             "recording": "Recording",
             "busy": "Transcribing",
@@ -1090,7 +1116,10 @@ class VlowApp(rumps.App):
             _log(f"double-tap ignored (state={self._state.value})")
 
     def _say_not_ready(self) -> None:
-        if self._status_key == "error":
+        if getattr(self, "_download_line", ""):
+            rumps.notification("vlow can't record yet", self._download_line,
+                               "Nothing was recorded. Dictate again once the download is done.")
+        elif self._status_key == "error":
             rumps.notification("vlow can't record yet", "", getattr(self, "_error_reason", ""))
         else:
             rumps.notification("vlow", "", "Still loading the model, a few seconds…")
