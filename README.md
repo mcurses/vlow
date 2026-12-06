@@ -17,8 +17,9 @@ vlow does not record online calls.
 
 Dictation works the way local dictation does: double-tap a modifier key,
 speak, double-tap again, and the text is pasted into the app you were in. It
-runs on-device through MLX (Whisper or Parakeet), so it needs no network and
-no key. Apple Silicon only; tested on macOS 26.
+runs on-device through MLX (Whisper or Parakeet). After a one-time model
+download it needs no network, and it never needs a key. Apple Silicon only;
+tested on macOS 26.
 
 Grab the `.dmg` from [Releases](https://github.com/mcurses/vlow/releases)
 and drag it to Applications. The app bundles its own Python, MLX and overlay.
